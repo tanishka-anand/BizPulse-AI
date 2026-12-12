@@ -1,6 +1,16 @@
 
 import streamlit as st
+import plotly.express as px
+
 from database import get_connection
+from analytics import (
+    get_business_kpis,
+    get_top_products,
+    get_category_performance,
+    get_store_performance,
+    get_monthly_performance,
+    get_inventory_summary,
+)
 
 st.set_page_config(
     page_title="BizPulse AI",
@@ -17,41 +27,193 @@ st.write(
 )
 
 st.sidebar.title("Navigation")
-st.sidebar.info("Your analytics workspace is being built.")
+st.sidebar.info("Analytics Dashboard")
 
 st.divider()
 
-st.header("Dataset Overview")
+# Business KPIs
+st.header("Business Performance Overview")
 
-try:
-    con = get_connection()
+kpis = get_business_kpis()
 
-    sales_count = con.execute(
-        "SELECT COUNT(*) FROM sales"
-    ).fetchone()[0]
+col1, col2, col3, col4 = st.columns(4)
 
-    product_count = con.execute(
-        "SELECT COUNT(*) FROM products"
-    ).fetchone()[0]
+col1.metric(
+    "Total Revenue",
+f"${kpis['total_revenue'] / 1_000_000:.2f}M")
 
-    store_count = con.execute(
-        "SELECT COUNT(*) FROM stores"
-    ).fetchone()[0]
+col2.metric(
+    "Gross Profit",
+    f"${kpis['gross_profit']:,.2f}"
+)
 
-    inventory_count = con.execute(
-        "SELECT COUNT(*) FROM inventory"
-    ).fetchone()[0]
+col3.metric(
+    "Gross Profit Margin",
+    f"{kpis['gross_profit_margin']:.2f}%"
+)
 
-    con.close()
+col4.metric(
+    "Total Transactions",
+    f"{kpis['total_transactions']:,}"
+)
 
-    col1, col2, col3, col4 = st.columns(4)
+col5, col6, col7 = st.columns(3)
 
-    col1.metric("Sales Records", f"{sales_count:,}")
-    col2.metric("Products", f"{product_count:,}")
-    col3.metric("Stores", f"{store_count:,}")
-    col4.metric("Inventory Records", f"{inventory_count:,}")
+col5.metric(
+    "Units Sold",
+    f"{kpis['total_units_sold']:,}"
+)
 
-    st.success("Database connected successfully!")
+col6.metric(
+    "Average Selling Price",
+    f"${kpis['average_selling_price']:.2f}"
+)
 
-except Exception as error:
-    st.error(f"Database connection failed: {error}")
+col7.metric(
+    "Cost of Goods Sold",
+    f"${kpis['total_cogs']:,.2f}"
+)
+
+st.divider()
+
+# Product Performance
+st.header("Product Performance")
+
+top_products = get_top_products()
+
+fig_products = px.bar(
+    top_products,
+    x="revenue",
+    y="Product_Name",
+    orientation="h",
+    title="Top 10 Products by Revenue",
+    labels={
+        "revenue": "Revenue ($)",
+        "Product_Name": "Product"
+    }
+)
+
+fig_products.update_layout(
+    yaxis={"categoryorder": "total ascending"}
+)
+
+st.plotly_chart(fig_products, use_container_width=True)
+
+st.divider()
+
+# Category Performance
+st.header("Category Performance")
+
+category_data = get_category_performance()
+
+fig_category = px.bar(
+    category_data,
+    x="Product_Category",
+    y="revenue",
+    title="Revenue by Product Category",
+    labels={
+        "Product_Category": "Category",
+        "revenue": "Revenue ($)"
+    },
+    text_auto=".2s"
+)
+
+st.plotly_chart(fig_category, use_container_width=True)
+
+st.divider()
+
+# Monthly Performance
+st.header("Monthly Revenue Trend")
+
+monthly_data = get_monthly_performance()
+
+fig_monthly = px.line(
+    monthly_data,
+    x="sales_month",
+    y="revenue",
+    markers=True,
+    title="Monthly Revenue",
+    labels={
+        "sales_month": "Month",
+        "revenue": "Revenue ($)"
+    }
+)
+
+st.plotly_chart(fig_monthly, use_container_width=True)
+
+st.divider()
+
+# Store Performance
+st.header("Store Performance")
+
+store_data = get_store_performance()
+
+store_display = store_data.head(10).copy()
+
+store_display = store_display.rename(columns={
+    "Store_Name": "Store",
+    "Store_City": "City",
+    "units_sold": "Units Sold",
+    "revenue": "Revenue ($)",
+    "gross_profit": "Gross Profit ($)"
+})
+
+st.dataframe(
+    store_display,
+    use_container_width=True,
+    hide_index=True,
+    column_config={
+        "Revenue ($)": st.column_config.NumberColumn(
+            format="$%.2f"
+        ),
+        "Gross Profit ($)": st.column_config.NumberColumn(
+            format="$%.2f"
+        ),
+        "Units Sold": st.column_config.NumberColumn(
+            format="%d"
+        )
+    }
+)
+
+st.divider()
+
+# Inventory Health
+st.header("Inventory Health")
+
+inventory_data = get_inventory_summary()
+
+inventory_counts = dict(
+    zip(
+        inventory_data["stock_status"],
+        inventory_data["product_store_combinations"]
+    )
+)
+
+inventory_statuses = [
+    "Out of Stock",
+    "Critical Stock",
+    "Low Stock",
+    "Healthy Stock"
+]
+
+inventory_values = [
+    inventory_counts.get(status, 0)
+    for status in inventory_statuses
+]
+
+inventory_chart_data = {
+    "Stock Status": inventory_statuses,
+    "Product-Store Combinations": inventory_values
+}
+
+fig_inventory = px.pie(
+    inventory_chart_data,
+    names="Stock Status",
+    values="Product-Store Combinations",
+    title="Inventory Health Distribution",
+    hole=0.45
+)
+
+st.plotly_chart(fig_inventory, use_container_width=True)
+
+st.success("Analytics dashboard loaded successfully!")
