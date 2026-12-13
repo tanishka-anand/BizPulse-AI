@@ -1,6 +1,8 @@
 
-from app.database import get_connection
-
+try:
+    from app.database import get_connection
+except ModuleNotFoundError:
+    from database import get_connection
 
 def get_business_kpis():
     con = get_connection()
@@ -58,6 +60,7 @@ def get_business_kpis():
         con.close()
 
 
+
 def get_top_products(limit=10):
     con = get_connection()
 
@@ -72,7 +75,21 @@ def get_top_products(limit=10):
                         REPLACE(p.Product_Price, '$', '')
                         AS DECIMAL(10, 2)
                     )
-                ) AS revenue
+                ) AS revenue,
+
+                SUM(
+                    s.Units * (
+                        CAST(
+                            REPLACE(p.Product_Price, '$', '')
+                            AS DECIMAL(10, 2)
+                        )
+                        -
+                        CAST(
+                            REPLACE(p.Product_Cost, '$', '')
+                            AS DECIMAL(10, 2)
+                        )
+                    )
+                ) AS gross_profit
 
             FROM sales s
 
@@ -90,6 +107,7 @@ def get_top_products(limit=10):
 
     finally:
         con.close()
+
 
 def get_category_performance():
     con = get_connection()

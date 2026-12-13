@@ -11,6 +11,7 @@ from analytics import (
     get_monthly_performance,
     get_inventory_summary,
 )
+from insights import generate_business_insights
 
 st.set_page_config(
     page_title="BizPulse AI",
@@ -217,3 +218,23 @@ fig_inventory = px.pie(
 st.plotly_chart(fig_inventory, use_container_width=True)
 
 st.success("Analytics dashboard loaded successfully!")
+
+st.divider()
+
+st.header("AI-Powered Business Insights")
+
+insights = generate_business_insights()
+
+for insight in insights:
+    with st.container(border=True):
+        st.subheader(insight["title"])
+
+        st.caption(
+            f'{insight["category"]} | Priority: {insight["priority"]}'
+        )
+
+        st.write(insight["observation"])
+
+        st.markdown(
+            f'**Recommendation:** {insight["recommendation"]}'
+        )
