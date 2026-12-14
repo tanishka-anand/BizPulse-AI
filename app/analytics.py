@@ -109,6 +109,7 @@ def get_top_products(limit=10):
         con.close()
 
 
+
 def get_category_performance():
     con = get_connection()
 
@@ -137,7 +138,15 @@ def get_category_performance():
                             AS DECIMAL(10, 2)
                         )
                     )
-                ) AS gross_profit
+                ) AS gross_profit,
+
+                SUM(
+                    s.Units * CAST(
+                        REPLACE(p.Product_Price, '$', '')
+                        AS DECIMAL(10, 2)
+                    )
+                ) / NULLIF(SUM(s.Units), 0)
+                    AS average_selling_price
 
             FROM sales s
 
@@ -153,6 +162,7 @@ def get_category_performance():
 
     finally:
         con.close()
+
 
 def get_store_performance():
     con = get_connection()

@@ -7,3 +7,4 @@ openpyxl
 sqlglot
 python-dotenv
 reportlab
+groq==1.7.0

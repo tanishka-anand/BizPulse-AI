@@ -12,6 +12,8 @@ from analytics import (
     get_inventory_summary,
 )
 from insights import generate_business_insights
+from chatbot import run_chatbot
+
 
 st.set_page_config(
     page_title="BizPulse AI",
@@ -32,7 +34,10 @@ st.sidebar.info("Analytics Dashboard")
 
 st.divider()
 
-# Business KPIs
+# --------------------------------------------------
+# BUSINESS KPIs
+# --------------------------------------------------
+
 st.header("Business Performance Overview")
 
 kpis = get_business_kpis()
@@ -41,7 +46,8 @@ col1, col2, col3, col4 = st.columns(4)
 
 col1.metric(
     "Total Revenue",
-f"${kpis['total_revenue'] / 1_000_000:.2f}M")
+    f"${kpis['total_revenue'] / 1_000_000:.2f}M"
+)
 
 col2.metric(
     "Gross Profit",
@@ -77,7 +83,10 @@ col7.metric(
 
 st.divider()
 
-# Product Performance
+# --------------------------------------------------
+# PRODUCT PERFORMANCE
+# --------------------------------------------------
+
 st.header("Product Performance")
 
 top_products = get_top_products()
@@ -102,7 +111,10 @@ st.plotly_chart(fig_products, use_container_width=True)
 
 st.divider()
 
-# Category Performance
+# --------------------------------------------------
+# CATEGORY PERFORMANCE
+# --------------------------------------------------
+
 st.header("Category Performance")
 
 category_data = get_category_performance()
@@ -123,7 +135,10 @@ st.plotly_chart(fig_category, use_container_width=True)
 
 st.divider()
 
-# Monthly Performance
+# --------------------------------------------------
+# MONTHLY PERFORMANCE
+# --------------------------------------------------
+
 st.header("Monthly Revenue Trend")
 
 monthly_data = get_monthly_performance()
@@ -144,7 +159,10 @@ st.plotly_chart(fig_monthly, use_container_width=True)
 
 st.divider()
 
-# Store Performance
+# --------------------------------------------------
+# STORE PERFORMANCE
+# --------------------------------------------------
+
 st.header("Store Performance")
 
 store_data = get_store_performance()
@@ -178,7 +196,10 @@ st.dataframe(
 
 st.divider()
 
-# Inventory Health
+# --------------------------------------------------
+# INVENTORY HEALTH
+# --------------------------------------------------
+
 st.header("Inventory Health")
 
 inventory_data = get_inventory_summary()
@@ -221,6 +242,10 @@ st.success("Analytics dashboard loaded successfully!")
 
 st.divider()
 
+# --------------------------------------------------
+# AI-POWERED BUSINESS INSIGHTS
+# --------------------------------------------------
+
 st.header("AI-Powered Business Insights")
 
 insights = generate_business_insights()
@@ -238,3 +263,62 @@ for insight in insights:
         st.markdown(
             f'**Recommendation:** {insight["recommendation"]}'
         )
+
+st.divider()
+
+# --------------------------------------------------
+# AI BUSINESS ANALYST CHATBOT
+# --------------------------------------------------
+
+st.header("Ask BizPulse AI")
+
+st.write(
+    "Ask questions about business performance, products, "
+    "sales, stores, categories and inventory."
+)
+
+# Initialise conversation history.
+if "chat_history" not in st.session_state:
+    st.session_state.chat_history = []
+
+# Clear conversation button.
+if st.button("Clear Conversation"):
+    st.session_state.chat_history = []
+    st.rerun()
+
+# Chat input.
+user_prompt = st.chat_input(
+    "Ask a business question..."
+)
+
+# Process a new question.
+if user_prompt:
+
+    previous_history = st.session_state.chat_history.copy()
+
+    # Store the user's question.
+    st.session_state.chat_history.append({
+        "role": "user",
+        "content": user_prompt
+    })
+
+    # Generate the AI response.
+    with st.spinner("BizPulse AI is analysing your data..."):
+
+        ai_response = run_chatbot(
+            user_prompt,
+            conversation_history=previous_history
+        )
+
+    # Store the AI response.
+    st.session_state.chat_history.append({
+        "role": "assistant",
+        "content": ai_response
+    })
+
+# Display conversation.
+for message in st.session_state.chat_history:
+
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
+
