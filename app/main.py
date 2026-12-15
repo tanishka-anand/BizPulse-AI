@@ -1,6 +1,7 @@
 
 import streamlit as st
 import plotly.express as px
+import pandas as pd
 
 from database import get_connection
 from analytics import (
@@ -12,8 +13,13 @@ from analytics import (
     get_inventory_summary,
 )
 from insights import generate_business_insights
+from intelligence import generate_intelligence_findings
 from chatbot import run_chatbot
 
+
+# --------------------------------------------------
+# PAGE CONFIGURATION
+# --------------------------------------------------
 
 st.set_page_config(
     page_title="BizPulse AI",
@@ -21,7 +27,137 @@ st.set_page_config(
     layout="wide"
 )
 
+
+# --------------------------------------------------
+# INTELLIGENCE EVIDENCE FORMATTER
+# --------------------------------------------------
+
+def render_intelligence_evidence(finding):
+    """Display structured intelligence evidence in a readable format."""
+
+    evidence = finding["evidence"]
+    title = finding["title"]
+
+    st.markdown("**Supporting Evidence**")
+
+    # Revenue movement evidence.
+    if title in [
+        "Recent Revenue Decline",
+        "Recent Revenue Growth"
+    ]:
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric(
+            "Revenue Change",
+            f"{evidence['change_percentage']:+.2f}%"
+        )
+
+        col2.metric(
+            "Previous Period Revenue",
+            f"${evidence['previous_revenue']:,.2f}"
+        )
+
+        col3.metric(
+            "Recent Period Revenue",
+            f"${evidence['recent_revenue']:,.2f}"
+        )
+
+    # Revenue anomaly evidence.
+    elif title in [
+        "Unusually Low Revenue Observations",
+        "Unusually High Revenue Observations"
+    ]:
+
+        st.caption(
+            f"{evidence['anomaly_count']} unusual observation(s) detected."
+        )
+
+        anomaly_data = pd.DataFrame(
+            evidence["observations"]
+        )
+
+        if not anomaly_data.empty:
+
+            anomaly_data = anomaly_data.rename(columns={
+                "month": "Month",
+                "actual_revenue": "Actual Revenue ($)",
+                "historical_median": "Historical Median ($)",
+                "mad": "Median Absolute Deviation ($)",
+                "robust_z_score": "Robust Z-Score",
+                "deviation_percentage": "Deviation (%)",
+                "direction": "Detection"
+            })
+
+            display_columns = [
+                "Month",
+                "Actual Revenue ($)",
+                "Historical Median ($)",
+                "Deviation (%)",
+                "Robust Z-Score",
+                "Detection"
+            ]
+
+            st.dataframe(
+                anomaly_data[display_columns],
+                width="stretch",
+                hide_index=True,
+                column_config={
+                    "Actual Revenue ($)": st.column_config.NumberColumn(
+                        format="$%.2f"
+                    ),
+                    "Historical Median ($)": st.column_config.NumberColumn(
+                        format="$%.2f"
+                    ),
+                    "Deviation (%)": st.column_config.NumberColumn(
+                        format="%.2f%%"
+                    ),
+                    "Robust Z-Score": st.column_config.NumberColumn(
+                        format="%.2f"
+                    )
+                }
+            )
+
+        st.caption(
+            "Anomalies are statistical signals requiring investigation, "
+            "not confirmed business problems."
+        )
+
+    # Year-over-year evidence.
+    elif "previous_year" in evidence:
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric(
+            "Revenue Growth",
+            f"{evidence['growth_percentage']:+.2f}%"
+        )
+
+        col2.metric(
+            f"{evidence['previous_year']} Revenue",
+            f"${evidence['previous_revenue']:,.2f}"
+        )
+
+        col3.metric(
+            f"{evidence['current_year']} Revenue",
+            f"${evidence['current_revenue']:,.2f}"
+        )
+
+        st.caption(
+            f"Comparison based on {evidence['months_compared']} "
+            "comparable calendar months."
+        )
+
+    else:
+        st.write("Supporting evidence is unavailable.")
+
+
+# --------------------------------------------------
+# APPLICATION HEADER
+# --------------------------------------------------
+
 st.title("BizPulse AI")
+
 st.subheader("Your AI-powered Business Intelligence Assistant")
 
 st.write(
@@ -33,6 +169,7 @@ st.sidebar.title("Navigation")
 st.sidebar.info("Analytics Dashboard")
 
 st.divider()
+
 
 # --------------------------------------------------
 # BUSINESS KPIs
@@ -83,6 +220,7 @@ col7.metric(
 
 st.divider()
 
+
 # --------------------------------------------------
 # PRODUCT PERFORMANCE
 # --------------------------------------------------
@@ -107,9 +245,10 @@ fig_products.update_layout(
     yaxis={"categoryorder": "total ascending"}
 )
 
-st.plotly_chart(fig_products, use_container_width=True)
+st.plotly_chart(fig_products, width="stretch")
 
 st.divider()
+
 
 # --------------------------------------------------
 # CATEGORY PERFORMANCE
@@ -131,9 +270,10 @@ fig_category = px.bar(
     text_auto=".2s"
 )
 
-st.plotly_chart(fig_category, use_container_width=True)
+st.plotly_chart(fig_category, width="stretch")
 
 st.divider()
+
 
 # --------------------------------------------------
 # MONTHLY PERFORMANCE
@@ -155,9 +295,10 @@ fig_monthly = px.line(
     }
 )
 
-st.plotly_chart(fig_monthly, use_container_width=True)
+st.plotly_chart(fig_monthly, width="stretch")
 
 st.divider()
+
 
 # --------------------------------------------------
 # STORE PERFORMANCE
@@ -179,7 +320,7 @@ store_display = store_display.rename(columns={
 
 st.dataframe(
     store_display,
-    use_container_width=True,
+    width="stretch",
     hide_index=True,
     column_config={
         "Revenue ($)": st.column_config.NumberColumn(
@@ -195,6 +336,7 @@ st.dataframe(
 )
 
 st.divider()
+
 
 # --------------------------------------------------
 # INVENTORY HEALTH
@@ -236,26 +378,30 @@ fig_inventory = px.pie(
     hole=0.45
 )
 
-st.plotly_chart(fig_inventory, use_container_width=True)
+st.plotly_chart(fig_inventory, width="stretch")
 
 st.success("Analytics dashboard loaded successfully!")
 
 st.divider()
 
+
 # --------------------------------------------------
-# AI-POWERED BUSINESS INSIGHTS
+# EXISTING BUSINESS INSIGHTS
 # --------------------------------------------------
 
-st.header("AI-Powered Business Insights")
+st.header("Business Insights")
 
 insights = generate_business_insights()
 
 for insight in insights:
+
     with st.container(border=True):
+
         st.subheader(insight["title"])
 
         st.caption(
-            f'{insight["category"]} | Priority: {insight["priority"]}'
+            f'{insight["category"]} | '
+            f'Priority: {insight["priority"]}'
         )
 
         st.write(insight["observation"])
@@ -265,6 +411,56 @@ for insight in insights:
         )
 
 st.divider()
+
+
+# --------------------------------------------------
+# AUTOMATED BUSINESS INTELLIGENCE
+# --------------------------------------------------
+
+st.header("Automated Business Intelligence")
+
+st.write(
+    "Discover revenue trends, unusual performance patterns, "
+    "business risks and growth opportunities."
+)
+
+intelligence_findings = generate_intelligence_findings()
+
+if intelligence_findings:
+
+    for finding in intelligence_findings:
+
+        with st.container(border=True):
+
+            st.subheader(finding["title"])
+
+            st.caption(
+                f'{finding["category"]} | '
+                f'{finding["finding_type"]} | '
+                f'Priority: {finding["priority"]}'
+            )
+
+            st.write(finding["observation"])
+
+            render_intelligence_evidence(finding)
+
+            st.markdown("**Recommended Action**")
+
+            st.write(finding["recommendation"])
+
+else:
+
+    st.info(
+        "No significant business intelligence findings available."
+    )
+
+st.caption(
+    "Automated findings are generated using rule-based analysis "
+    "and statistical methods. They should be reviewed in business context."
+)
+
+st.divider()
+
 
 # --------------------------------------------------
 # AI BUSINESS ANALYST CHATBOT
@@ -277,32 +473,39 @@ st.write(
     "sales, stores, categories and inventory."
 )
 
+
 # Initialise conversation history.
+
 if "chat_history" not in st.session_state:
     st.session_state.chat_history = []
 
+
 # Clear conversation button.
+
 if st.button("Clear Conversation"):
+
     st.session_state.chat_history = []
     st.rerun()
 
+
 # Chat input.
+
 user_prompt = st.chat_input(
     "Ask a business question..."
 )
 
+
 # Process a new question.
+
 if user_prompt:
 
     previous_history = st.session_state.chat_history.copy()
 
-    # Store the user's question.
     st.session_state.chat_history.append({
         "role": "user",
         "content": user_prompt
     })
 
-    # Generate the AI response.
     with st.spinner("BizPulse AI is analysing your data..."):
 
         ai_response = run_chatbot(
@@ -310,15 +513,16 @@ if user_prompt:
             conversation_history=previous_history
         )
 
-    # Store the AI response.
     st.session_state.chat_history.append({
         "role": "assistant",
         "content": ai_response
     })
 
+
 # Display conversation.
+
 for message in st.session_state.chat_history:
 
     with st.chat_message(message["role"]):
-        st.markdown(message["content"])
 
+        st.markdown(message["content"])
