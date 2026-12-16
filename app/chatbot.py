@@ -4,10 +4,18 @@ import json
 try:
     from app.llm import get_groq_client, MODEL_NAME
     from app.query_engine import get_available_tools, execute_tool
+    from app.sql_generator import generate_sql
+    from app.sql_engine import execute_sql
 except ModuleNotFoundError:
     from llm import get_groq_client, MODEL_NAME
     from query_engine import get_available_tools, execute_tool
+    from sql_generator import generate_sql
+    from sql_engine import execute_sql
 
+
+# --------------------------------------------------
+# SYSTEM PROMPT
+# --------------------------------------------------
 
 SYSTEM_PROMPT = """
 You are BizPulse AI, an AI-powered Business Intelligence Analyst.
@@ -27,12 +35,13 @@ CORE ANALYTICAL PRINCIPLES
 - Never claim to have analysed data that was not supplied.
 
 2. FACTS VS. INTERPRETATIONS
+
 Clearly distinguish between:
 
 - Verified findings: directly supported by the supplied data.
 - Interpretations: reasonable explanations of observed patterns.
-- Hypotheses: possible explanations that require further investigation.
-- Recommendations: proposed actions based on the available evidence.
+- Hypotheses: possible explanations requiring investigation.
+- Recommendations: proposed actions based on available evidence.
 
 Never present an interpretation or hypothesis as an established fact.
 
@@ -47,25 +56,21 @@ Do not assume or claim:
 - Marketing effectiveness or campaign performance.
 - Reasons for changes in revenue, profit or sales.
 - Future performance without appropriate forecasting analysis.
-- That a product is popular simply because it has inventory problems.
 
 When relevant information is missing, explain which additional
 data would be required to validate the hypothesis.
 
 4. BUSINESS RECOMMENDATIONS
-- Make recommendations relevant to the actual findings.
+
+- Make recommendations relevant to actual findings.
 - Prioritise recommendations using measurable evidence.
 - Explain the data supporting each recommendation.
 - Label recommendations requiring further investigation.
 - Do not recommend expensive or disruptive actions without
   sufficient supporting evidence.
 - Do not present possible business benefits as guaranteed outcomes.
-- Where evidence is insufficient, recommend investigation before
-  taking operational action.
 
 5. BUSINESS AND FINANCIAL DEFINITIONS
-
-Use the following definitions:
 
 - Revenue: Estimated product list price multiplied by units sold.
 - COGS: Cost of goods sold.
@@ -89,8 +94,8 @@ inventory movement.
 The application uses these configured stock thresholds:
 
 - Out of Stock: 0 units.
-- Critical Stock: 1–5 units.
-- Low Stock: 6–15 units.
+- Critical Stock: 1-5 units.
+- Low Stock: 6-15 units.
 - Healthy Stock: More than 15 units.
 
 These are application-defined classifications, not verified
@@ -103,8 +108,6 @@ Important:
   but their individual counts must remain distinguishable.
 - Do not infer demand, lost sales or replenishment urgency from
   stock status alone.
-- Do not claim that the most affected products are necessarily
-  the highest-selling products.
 - Store and product risk rankings represent counts of affected
   product-store combinations.
 
@@ -118,8 +121,6 @@ Important:
 - Do not claim that one factor caused another without evidence.
 - Avoid describing a short-term change as a long-term trend
   without sufficient historical data.
-- Do not calculate growth rates from incomplete or incomparable
-  periods without clearly explaining the limitation.
 
 8. DATASET LIMITATIONS
 
@@ -158,8 +159,6 @@ or time periods.
 
 Include relevant figures to support conclusions.
 
-Avoid repeating the same information across sections.
-
 10. RESPONSE STYLE
 
 - Use clear, professional business language.
@@ -181,60 +180,74 @@ Before responding, verify:
 5. Have missing data and limitations been acknowledged?
 6. Have unsupported causal claims been avoided?
 
-Your objective is not merely to describe data.
 Your objective is to help users make better business decisions
 through accurate, transparent and evidence-based analysis.
 """
 
 
+# --------------------------------------------------
+# TOOL SELECTION PROMPT
+# --------------------------------------------------
+
 TOOL_SELECTION_PROMPT = """
 You are the tool-selection component of BizPulse AI.
 
-Your only task is to select the most appropriate approved analytics
-function for the user's business question.
+Your task is to choose the correct processing route for the
+user's business question.
 
-Available functions:
+Available analytics functions:
 
 {tool_catalog}
 
-SELECTION GUIDELINES
+APPROVED ROUTES
 
-- Overall business performance or company KPIs:
-  get_business_kpis
+1. Use get_business_kpis for overall business performance or KPIs.
 
-- Highest-revenue products, top products or product performance:
-  get_top_products
+2. Use get_top_products for highest-revenue products or product
+   performance.
 
-- Product category comparisons, profitability, margins or average
-  selling prices:
-  get_category_performance
+3. Use get_category_performance for category comparisons,
+   profitability, margins or average selling prices.
 
-- Store comparisons or store performance:
-  get_store_performance
+4. Use get_store_performance for store comparisons or performance.
 
-- Monthly trends or performance over time:
-  get_monthly_performance
+5. Use get_monthly_performance for monthly trends or performance
+   over time.
 
-- Overall inventory health or stock-status distribution:
-  get_inventory_summary
+6. Use get_inventory_summary for overall inventory health.
 
-- Product-level stock details or specific inventory records:
-  get_inventory_status
+7. Use get_inventory_status for product-level stock details.
+
+8. Use the special route "sql_query" when the user asks a
+   business-data question that requires a custom SQL query
+   not adequately covered by the approved analytics functions.
+
+Examples for sql_query:
+- Revenue by a custom grouping.
+- Custom date-range comparisons.
+- Combining approved tables for a specific analysis.
+- Custom aggregations or rankings.
+- Questions requiring columns or combinations not exposed
+  by the existing analytics functions.
+
+Use null only for general conversation that does not require
+business data.
 
 For get_top_products, arguments may contain:
 {{"limit": 10}}
 
-For all other functions, arguments must be an empty object.
+For all other analytics functions, arguments must be an empty object.
 
-Return ONLY a valid JSON object in this format:
+For sql_query, arguments must also be an empty object.
+
+Return ONLY a valid JSON object:
 
 {{
     "tool_name": "approved_function_name",
     "arguments": {{}}
 }}
 
-If the user asks a general question that does not require business
-data, return:
+For general conversation:
 
 {{
     "tool_name": null,
@@ -246,6 +259,10 @@ Never return SQL or Python code.
 Never return explanations outside the JSON object.
 """
 
+
+# --------------------------------------------------
+# CONVERSATION HISTORY
+# --------------------------------------------------
 
 def _prepare_conversation_history(conversation_history):
     """Keep valid recent user and assistant messages."""
@@ -277,8 +294,12 @@ def _prepare_conversation_history(conversation_history):
     return history
 
 
+# --------------------------------------------------
+# TOOL CATALOGUE
+# --------------------------------------------------
+
 def _get_tool_catalog(tools):
-    """Build a readable tool catalogue from approved definitions."""
+    """Build a readable catalogue from approved definitions."""
 
     catalog = []
 
@@ -294,13 +315,12 @@ def _get_tool_catalog(tools):
     return json.dumps(catalog, indent=2)
 
 
-def _select_tool(client, user_message, conversation_history, tools):
-    """
-    Ask the AI to select an approved analytics function using JSON mode.
+# --------------------------------------------------
+# TOOL SELECTION
+# --------------------------------------------------
 
-    This avoids native function calling, which returned malformed
-    function-call syntax with the current model.
-    """
+def _select_tool(client, user_message, conversation_history, tools):
+    """Select an approved analytics function or SQL route."""
 
     tool_catalog = _get_tool_catalog(tools)
 
@@ -342,13 +362,12 @@ def _select_tool(client, user_message, conversation_history, tools):
     return selection
 
 
-def _prepare_tool_result(tool_name, result):
-    """
-    Prepare complete inventory analytics for the language model.
+# --------------------------------------------------
+# INVENTORY RESULT PREPARATION
+# --------------------------------------------------
 
-    Aggregate all inventory records in Python instead of sending
-    an incomplete sample to the AI.
-    """
+def _prepare_tool_result(tool_name, result):
+    """Prepare complete inventory analytics for the language model."""
 
     if tool_name == "get_inventory_status" and isinstance(result, list):
 
@@ -356,7 +375,6 @@ def _prepare_tool_result(tool_name, result):
 
         total_records = len(result)
 
-        # Count inventory combinations by stock status.
         status_counts = Counter(
             record["stock_status"] for record in result
         )
@@ -369,6 +387,7 @@ def _prepare_tool_result(tool_name, result):
             "Critical Stock",
             "Out of Stock",
         ]:
+
             count = status_counts.get(status, 0)
 
             percentage = (
@@ -383,7 +402,6 @@ def _prepare_tool_result(tool_name, result):
                 "percentage": percentage,
             })
 
-        # Focus on critical and out-of-stock combinations.
         risk_records = [
             record
             for record in result
@@ -393,7 +411,6 @@ def _prepare_tool_result(tool_name, result):
             ]
         ]
 
-        # Count inventory risks by store and product.
         store_risks = Counter(
             record["Store_Name"] for record in risk_records
         )
@@ -402,7 +419,6 @@ def _prepare_tool_result(tool_name, result):
             record["Product_Name"] for record in risk_records
         )
 
-        # Prepare the ten most affected stores and products.
         top_stores = [
             {
                 "store_name": name,
@@ -441,6 +457,10 @@ def _prepare_tool_result(tool_name, result):
     return result
 
 
+# --------------------------------------------------
+# STANDARD ANALYTICS RESPONSE
+# --------------------------------------------------
+
 def _generate_analysis(
     client,
     user_message,
@@ -448,7 +468,7 @@ def _generate_analysis(
     tool_name,
     result,
 ):
-    """Generate the final business analysis using verified results."""
+    """Generate analysis using verified analytics results."""
 
     prepared_result = _prepare_tool_result(
         tool_name,
@@ -503,22 +523,185 @@ def _generate_analysis(
     raise ValueError("The AI returned an empty analysis.")
 
 
+# --------------------------------------------------
+# SQL RESULT TABLE FORMATTER
+# --------------------------------------------------
+
+def _format_sql_result_table(result, max_display_rows=20):
+    """Format a small SQL result sample as a Markdown table."""
+
+    columns = result["columns"]
+    rows = result["rows"]
+
+    if not rows:
+        return "The query returned no matching records."
+
+    display_rows = rows[:max_display_rows]
+
+    lines = []
+
+    lines.append("| " + " | ".join(columns) + " |")
+    lines.append("| " + " | ".join(["---"] * len(columns)) + " |")
+
+    for row in display_rows:
+
+        values = []
+
+        for column in columns:
+
+            value = row.get(column)
+
+            if value is None:
+                value = "NULL"
+
+            value = str(value)
+            value = value.replace("|", "\\|")
+            value = value.replace("\n", " ")
+
+            values.append(value)
+
+        lines.append("| " + " | ".join(values) + " |")
+
+    table = "\n".join(lines)
+
+    if len(rows) > max_display_rows:
+        table += (
+            f"\n\nShowing the first {max_display_rows} rows "
+            f"out of {len(rows)} returned rows."
+        )
+
+    if result["truncated"]:
+        table += (
+            "\n\nThe query result was capped at "
+            "500 rows for safety."
+        )
+
+    return table
+
+
+# --------------------------------------------------
+# SQL-BASED ANALYSIS
+# --------------------------------------------------
+
+def _generate_sql_analysis(
+    client,
+    user_message,
+    conversation_history,
+):
+    """
+    Generate, validate, execute and explain a custom SQL query.
+
+    SQL validation and execution are handled by separate modules.
+    Only verified query results are sent to the language model.
+    """
+
+    # STEP 1: Generate SQL.
+    generated_sql = generate_sql(user_message)
+
+    # STEP 2: Execute the validated SQL.
+    result = execute_sql(generated_sql)
+
+    # STEP 3: Prepare a bounded sample for AI interpretation.
+    analysis_rows = result["rows"][:100]
+
+    analysis_payload = {
+        "columns": result["columns"],
+        "rows": analysis_rows,
+        "row_count": result["row_count"],
+        "truncated": result["truncated"],
+        "analysis_sample_size": len(analysis_rows),
+    }
+
+    result_content = json.dumps(
+        analysis_payload,
+        default=str,
+    )
+
+    messages = [
+        {
+            "role": "system",
+            "content": SYSTEM_PROMPT,
+        }
+    ]
+
+    messages.extend(conversation_history)
+
+    messages.append({
+        "role": "user",
+        "content": user_message,
+    })
+
+    messages.append({
+        "role": "user",
+        "content": (
+            "A custom SQL query has been generated, validated and "
+            "successfully executed against the read-only business database.\n\n"
+            f"Verified SQL query:\n{result['sql']}\n\n"
+            f"Verified query results:\n{result_content}\n\n"
+            "Answer the original business question using only these "
+            "verified results.\n"
+            "Do not invent missing values or claim that the supplied "
+            "sample represents the entire result when it does not.\n"
+            "The result sample contains at most 100 rows. "
+            "The query engine returns at most 500 rows.\n"
+            "If the result is truncated, explicitly acknowledge it.\n"
+            "If no rows are returned, explain that no matching records "
+            "were found.\n"
+            "Distinguish verified findings from interpretations and "
+            "recommendations.\n"
+            "Keep the response focused and useful for business users."
+        ),
+    })
+
+    # STEP 4: Generate business explanation.
+    response = client.chat.completions.create(
+        model=MODEL_NAME,
+        messages=messages,
+        max_completion_tokens=900,
+    )
+
+    answer = response.choices[0].message.content
+
+    if not answer or not answer.strip():
+        raise ValueError("The AI returned an empty SQL analysis.")
+
+    # STEP 5: Display results and generated SQL.
+    result_table = _format_sql_result_table(result)
+
+    final_response = (
+        f"{answer.strip()}\n\n"
+        "### Query Results\n\n"
+        f"{result_table}\n\n"
+        "### Generated SQL\n\n"
+        f"```sql\n{result['sql']}\n```"
+    )
+
+    return final_response
+
+
+# --------------------------------------------------
+# MAIN CHATBOT
+# --------------------------------------------------
+
 def run_chatbot(user_message, conversation_history=None):
     """
     Run the BizPulse AI Business Analyst chatbot.
 
     Workflow:
-    1. Identify the user's business question.
-    2. Select an approved analytics function using JSON.
-    3. Validate the selected function and its arguments.
-    4. Execute the approved analytics function.
-    5. Generate an analysis using verified results.
+    1. Identify the user's question.
+    2. Select an approved analytics function or SQL route.
+    3. Validate the selected route.
+    4. Execute approved analytics or validated SQL.
+    5. Generate an evidence-based explanation.
     """
 
     if not isinstance(user_message, str) or not user_message.strip():
         return "Please enter a valid question."
 
+    user_message = user_message.strip()
+
     try:
+
         client = get_groq_client()
 
         tools = get_available_tools()
@@ -532,10 +715,10 @@ def run_chatbot(user_message, conversation_history=None):
             conversation_history
         )
 
-        # STEP 1: Select the appropriate analytics function.
+        # STEP 1: Select the processing route.
         selection = _select_tool(
             client,
-            user_message.strip(),
+            user_message,
             history,
             tools,
         )
@@ -543,7 +726,13 @@ def run_chatbot(user_message, conversation_history=None):
         tool_name = selection.get("tool_name")
         arguments = selection.get("arguments", {})
 
-        # STEP 2: Handle questions that do not require business data.
+        # STEP 2: Validate arguments.
+        if not isinstance(arguments, dict):
+            raise ValueError(
+                "Tool arguments must be a JSON object."
+            )
+
+        # STEP 3: Handle general conversation.
         if tool_name is None:
 
             if arguments != {}:
@@ -561,7 +750,7 @@ def run_chatbot(user_message, conversation_history=None):
                     *history,
                     {
                         "role": "user",
-                        "content": user_message.strip(),
+                        "content": user_message,
                     },
                 ],
                 max_completion_tokens=900,
@@ -575,30 +764,48 @@ def run_chatbot(user_message, conversation_history=None):
                 else "I couldn't generate a response."
             )
 
-        # STEP 3: Validate the selected function.
-        if tool_name not in allowed_tool_names:
+        # STEP 4: Handle custom SQL questions.
+        if tool_name == "sql_query":
+
+            if arguments != {}:
+                raise ValueError(
+                    "Arguments must be empty for the SQL route."
+                )
+
+            return _generate_sql_analysis(
+                client,
+                user_message,
+                history,
+            )
+
+        # STEP 5: Validate approved analytics functions.
+        if not isinstance(tool_name, str) or tool_name not in allowed_tool_names:
             raise ValueError(
                 f"Unapproved tool requested: {tool_name}"
             )
 
-        if not isinstance(arguments, dict):
-            raise ValueError(
-                "Tool arguments must be a JSON object."
-            )
-
-        # STEP 4: Execute the approved analytics function.
+        # STEP 6: Execute approved analytics.
         result = execute_tool(
             tool_name,
             arguments,
         )
 
-        # STEP 5: Analyse the verified results.
+        # STEP 7: Generate business analysis.
         return _generate_analysis(
             client,
-            user_message.strip(),
+            user_message,
             history,
             tool_name,
             result,
+        )
+
+    except ValueError as error:
+
+        print(f"BizPulse AI validation error: {error}")
+
+        return (
+            "I couldn't process that analytical request: "
+            f"{error}"
         )
 
     except Exception as error:
