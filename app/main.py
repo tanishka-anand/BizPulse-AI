@@ -3,7 +3,6 @@ import streamlit as st
 import plotly.express as px
 import pandas as pd
 
-from database import get_connection
 from analytics import (
     get_business_kpis,
     get_top_products,
@@ -15,6 +14,11 @@ from analytics import (
 from insights import generate_business_insights
 from intelligence import generate_intelligence_findings
 from chatbot import run_chatbot
+from report_generator import (
+    collect_report_data,
+    generate_ai_report_narrative,
+)
+from report_pdf import generate_pdf_report
 
 
 # --------------------------------------------------
@@ -458,6 +462,172 @@ st.caption(
     "Automated findings are generated using rule-based analysis "
     "and statistical methods. They should be reviewed in business context."
 )
+
+st.divider()
+
+
+# --------------------------------------------------
+# BUSINESS REPORT GENERATION
+# --------------------------------------------------
+
+st.header("Business Report Generation")
+
+st.write(
+    "Generate a downloadable business performance report containing "
+    "KPIs, product and category performance, store analysis, revenue "
+    "trends, inventory health, business insights and recommendations."
+)
+
+st.info(
+    "Generating a report makes one Groq API request for its AI narrative. "
+    "This may consume your available free-tier API quota. "
+    "No paid upgrade or payment is initiated by this application."
+)
+
+
+# Initialise report state once per user session.
+
+if "report_pdf_bytes" not in st.session_state:
+    st.session_state.report_pdf_bytes = None
+
+if "report_data" not in st.session_state:
+    st.session_state.report_data = None
+
+if "report_narrative" not in st.session_state:
+    st.session_state.report_narrative = None
+
+if "report_ai_error" not in st.session_state:
+    st.session_state.report_ai_error = None
+
+
+# Generate only after an explicit button click.
+
+if st.button(
+    "Generate Business Report",
+    type="primary"
+):
+
+    # Clear any previous report before generating a new one.
+    st.session_state.report_pdf_bytes = None
+    st.session_state.report_data = None
+    st.session_state.report_narrative = None
+    st.session_state.report_ai_error = None
+
+    try:
+
+        with st.spinner("Collecting business performance data..."):
+
+            report_data = collect_report_data()
+
+        st.session_state.report_data = report_data
+
+        # One Groq request for the complete report narrative.
+        try:
+
+            with st.spinner("Generating AI-powered report narrative..."):
+
+                narrative = generate_ai_report_narrative(
+                    report_data
+                )
+
+            st.session_state.report_narrative = narrative
+
+        except Exception as ai_error:
+
+            # Continue report generation without AI narrative.
+            st.session_state.report_ai_error = str(ai_error)
+
+            st.session_state.report_narrative = None
+
+        with st.spinner("Building your PDF report..."):
+
+            pdf_bytes = generate_pdf_report(
+                report_data,
+                ai_narrative=st.session_state.report_narrative
+            )
+
+        st.session_state.report_pdf_bytes = pdf_bytes
+
+        st.success("Business report generated successfully.")
+
+        if st.session_state.report_ai_error:
+            st.warning(
+                "The PDF was generated, but the AI narrative could not "
+                "be created. The report clearly identifies that the "
+                "AI narrative was unavailable."
+            )
+
+    except Exception as report_error:
+
+        st.session_state.report_pdf_bytes = None
+
+        st.error(
+            f"Report generation failed: {report_error}"
+        )
+
+
+# Display the generated report without making another API request.
+
+if st.session_state.report_pdf_bytes:
+
+    report_data = st.session_state.report_data
+
+    st.divider()
+
+    st.subheader("Report Preview")
+
+    metadata = report_data["metadata"]
+
+    st.write(
+        f"**Reporting Period:** "
+        f"{metadata['reporting_period']['start']} – "
+        f"{metadata['reporting_period']['end']}"
+    )
+
+    report_kpis = report_data["kpis"]
+
+    preview_col1, preview_col2, preview_col3 = st.columns(3)
+
+    preview_col1.metric(
+        "Total Revenue",
+        f"${report_kpis['total_revenue']:,.2f}"
+    )
+
+    preview_col2.metric(
+        "Gross Profit",
+        f"${report_kpis['gross_profit']:,.2f}"
+    )
+
+    preview_col3.metric(
+        "Gross Profit Margin",
+        f"{report_kpis['gross_profit_margin']:.2f}%"
+    )
+
+    if st.session_state.report_narrative:
+
+        with st.expander(
+            "AI-Generated Executive Summary",
+            expanded=True
+        ):
+
+            st.markdown(
+                st.session_state.report_narrative
+            )
+
+    else:
+
+        st.warning(
+            "AI-generated narrative is unavailable for this report. "
+            "The PDF contains the analytical sections and methodology."
+        )
+
+    st.download_button(
+        label="Download Business Report (PDF)",
+        data=st.session_state.report_pdf_bytes,
+        file_name="bizpulse_business_report.pdf",
+        mime="application/pdf",
+        width="stretch"
+    )
 
 st.divider()
 

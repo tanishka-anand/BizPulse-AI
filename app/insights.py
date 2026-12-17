@@ -1,4 +1,3 @@
-
 try:
     from app.analytics import (
         get_business_kpis,
@@ -20,9 +19,10 @@ except ModuleNotFoundError:
 
 
 def generate_business_insights():
+    """Generate rule-based business insights from verified analytics."""
+
     insights = []
 
-   
     # 1. Overall profitability
     kpis = get_business_kpis()
 
@@ -63,8 +63,6 @@ def generate_business_insights():
         ),
         "recommendation": recommendation
     })
-
-
 
     # 2. Inventory risk
     inventory = get_inventory_summary()
@@ -107,19 +105,22 @@ def generate_business_insights():
         "title": "Inventory Replenishment Risk",
         "observation": (
             f"{risky_stock:,} of {total_stock:,} store-product "
-            f"combinations ({risk_percentage:.2f}%) have inventory "
-            f"concerns. This includes {out_of_stock} out of stock, "
+            f"combinations ({risk_percentage:.2f}%) are classified "
+            f"as requiring review: {out_of_stock} out of stock, "
             f"{critical_stock} critical stock, and {low_stock} "
-            "low stock combinations."
+            "low stock combinations. These classifications reflect "
+            "the available inventory snapshot."
         ),
         "recommendation": (
-            f"Prioritize replenishment for {out_of_stock} out-of-stock "
-            f"and {critical_stock} critically stocked combinations. "
-            "Then review low-stock combinations to prevent future shortages."
+            "Prioritize reviewing out-of-stock and critically stocked "
+            "combinations. Before deciding whether or how much to "
+            "replenish, validate current availability against recent "
+            "sales demand, supplier lead times and open purchase orders. "
+            "Then review low-stock combinations using the same checks. "
+            "The snapshot alone does not establish reorder quantities."
         )
     })
 
-    
     # 3. Top-performing product
     products = get_top_products(limit=1)
 
@@ -148,8 +149,6 @@ def generate_business_insights():
             )
         })
 
-
- 
     # 4. Top-performing category
     categories = get_category_performance()
 
@@ -178,7 +177,6 @@ def generate_business_insights():
             )
         })
 
-  
     # 5. Monthly revenue trend
     monthly = get_monthly_performance()
 
