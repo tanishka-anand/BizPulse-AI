@@ -3,7 +3,10 @@ import streamlit as st
 import plotly.express as px
 import pandas as pd
 
+from datetime import date
+
 from analytics import (
+    get_filter_options,
     get_business_kpis,
     get_top_products,
     get_category_performance,
@@ -44,7 +47,6 @@ def render_intelligence_evidence(finding):
 
     st.markdown("**Supporting Evidence**")
 
-    # Revenue movement evidence.
     if title in [
         "Recent Revenue Decline",
         "Recent Revenue Growth"
@@ -67,7 +69,6 @@ def render_intelligence_evidence(finding):
             f"${evidence['recent_revenue']:,.2f}"
         )
 
-    # Revenue anomaly evidence.
     elif title in [
         "Unusually Low Revenue Observations",
         "Unusually High Revenue Observations"
@@ -127,7 +128,6 @@ def render_intelligence_evidence(finding):
             "not confirmed business problems."
         )
 
-    # Year-over-year evidence.
     elif "previous_year" in evidence:
 
         col1, col2, col3 = st.columns(3)
@@ -176,18 +176,157 @@ st.divider()
 
 
 # --------------------------------------------------
+# GLOBAL FILTER PANEL
+# --------------------------------------------------
+
+st.header("Dashboard Filters")
+
+filter_options = get_filter_options()
+
+min_date = filter_options["min_date"]
+max_date = filter_options["max_date"]
+
+store_lookup = {
+    store["store_name"]: store["store_id"]
+    for store in filter_options["stores"]
+}
+
+available_stores = list(store_lookup.keys())
+available_categories = filter_options["categories"]
+
+# Initialise default filter values once per session.
+
+if "dashboard_date_range" not in st.session_state:
+    st.session_state.dashboard_date_range = (
+        min_date,
+        max_date
+    )
+
+if "dashboard_stores" not in st.session_state:
+    st.session_state.dashboard_stores = available_stores.copy()
+
+if "dashboard_categories" not in st.session_state:
+    st.session_state.dashboard_categories = available_categories.copy()
+
+
+# Clear filters before rendering the widgets.
+
+if st.button("Clear Filters"):
+
+    st.session_state.dashboard_date_range = (
+        min_date,
+        max_date
+    )
+
+    st.session_state.dashboard_stores = available_stores.copy()
+
+    st.session_state.dashboard_categories = available_categories.copy()
+
+    st.rerun()
+
+
+filter_col1, filter_col2 = st.columns(2)
+
+with filter_col1:
+
+    selected_dates = st.date_input(
+        "Sales Date Range",
+        min_value=min_date,
+        max_value=max_date,
+        key="dashboard_date_range"
+    )
+
+with filter_col2:
+
+    selected_stores = st.multiselect(
+        "Select Stores",
+        options=available_stores,
+        key="dashboard_stores"
+    )
+
+selected_categories = st.multiselect(
+    "Select Product Categories",
+    options=available_categories,
+    key="dashboard_categories"
+)
+
+
+# Convert selected store names into database IDs.
+
+selected_store_ids = [
+    store_lookup[name]
+    for name in selected_stores
+]
+
+
+# A complete date range is required for analytics.
+
+if isinstance(selected_dates, (tuple, list)) and len(selected_dates) == 2:
+
+    start_date, end_date = selected_dates
+
+elif isinstance(selected_dates, (tuple, list)) and len(selected_dates) == 1:
+
+    start_date = selected_dates[0]
+    end_date = selected_dates[0]
+
+else:
+
+    start_date = selected_dates
+    end_date = selected_dates
+
+
+# --------------------------------------------------
+# FILTERED ANALYTICS
+# --------------------------------------------------
+
+if not selected_stores or not selected_categories:
+
+    st.warning(
+        "Select at least one store and one product category "
+        "to display sales analytics."
+    )
+
+    st.stop()
+
+
+analytics_filters = {
+    "start_date": start_date,
+    "end_date": end_date,
+    "store_ids": selected_store_ids,
+    "categories": selected_categories
+}
+
+st.caption(
+    f"Showing sales analytics from {start_date} to {end_date} "
+    f"for {len(selected_stores)} store(s) and "
+    f"{len(selected_categories)} product categor(ies)."
+)
+
+st.divider()
+
+
+# --------------------------------------------------
 # BUSINESS KPIs
 # --------------------------------------------------
 
 st.header("Business Performance Overview")
 
-kpis = get_business_kpis()
+kpis = get_business_kpis(**analytics_filters)
 
 col1, col2, col3, col4 = st.columns(4)
 
+revenue = kpis["total_revenue"]
+
+revenue_display = (
+    f"${revenue / 1_000_000:.2f}M"
+    if abs(revenue) >= 1_000_000
+    else f"${revenue:,.2f}"
+)
+
 col1.metric(
     "Total Revenue",
-    f"${kpis['total_revenue'] / 1_000_000:.2f}M"
+    revenue_display
 )
 
 col2.metric(
@@ -231,25 +370,32 @@ st.divider()
 
 st.header("Product Performance")
 
-top_products = get_top_products()
-
-fig_products = px.bar(
-    top_products,
-    x="revenue",
-    y="Product_Name",
-    orientation="h",
-    title="Top 10 Products by Revenue",
-    labels={
-        "revenue": "Revenue ($)",
-        "Product_Name": "Product"
-    }
+top_products = get_top_products(
+    **analytics_filters
 )
 
-fig_products.update_layout(
-    yaxis={"categoryorder": "total ascending"}
-)
+if not top_products.empty:
 
-st.plotly_chart(fig_products, width="stretch")
+    fig_products = px.bar(
+        top_products,
+        x="revenue",
+        y="Product_Name",
+        orientation="h",
+        title="Top 10 Products by Revenue",
+        labels={
+            "revenue": "Revenue ($)",
+            "Product_Name": "Product"
+        }
+    )
+
+    fig_products.update_layout(
+        yaxis={"categoryorder": "total ascending"}
+    )
+
+    st.plotly_chart(fig_products, width="stretch")
+
+else:
+    st.info("No product performance data for the selected filters.")
 
 st.divider()
 
@@ -260,21 +406,28 @@ st.divider()
 
 st.header("Category Performance")
 
-category_data = get_category_performance()
-
-fig_category = px.bar(
-    category_data,
-    x="Product_Category",
-    y="revenue",
-    title="Revenue by Product Category",
-    labels={
-        "Product_Category": "Category",
-        "revenue": "Revenue ($)"
-    },
-    text_auto=".2s"
+category_data = get_category_performance(
+    **analytics_filters
 )
 
-st.plotly_chart(fig_category, width="stretch")
+if not category_data.empty:
+
+    fig_category = px.bar(
+        category_data,
+        x="Product_Category",
+        y="revenue",
+        title="Revenue by Product Category",
+        labels={
+            "Product_Category": "Category",
+            "revenue": "Revenue ($)"
+        },
+        text_auto=".2s"
+    )
+
+    st.plotly_chart(fig_category, width="stretch")
+
+else:
+    st.info("No category performance data for the selected filters.")
 
 st.divider()
 
@@ -285,21 +438,28 @@ st.divider()
 
 st.header("Monthly Revenue Trend")
 
-monthly_data = get_monthly_performance()
-
-fig_monthly = px.line(
-    monthly_data,
-    x="sales_month",
-    y="revenue",
-    markers=True,
-    title="Monthly Revenue",
-    labels={
-        "sales_month": "Month",
-        "revenue": "Revenue ($)"
-    }
+monthly_data = get_monthly_performance(
+    **analytics_filters
 )
 
-st.plotly_chart(fig_monthly, width="stretch")
+if not monthly_data.empty:
+
+    fig_monthly = px.line(
+        monthly_data,
+        x="sales_month",
+        y="revenue",
+        markers=True,
+        title="Monthly Revenue",
+        labels={
+            "sales_month": "Month",
+            "revenue": "Revenue ($)"
+        }
+    )
+
+    st.plotly_chart(fig_monthly, width="stretch")
+
+else:
+    st.info("No monthly performance data for the selected filters.")
 
 st.divider()
 
@@ -310,34 +470,41 @@ st.divider()
 
 st.header("Store Performance")
 
-store_data = get_store_performance()
-
-store_display = store_data.head(10).copy()
-
-store_display = store_display.rename(columns={
-    "Store_Name": "Store",
-    "Store_City": "City",
-    "units_sold": "Units Sold",
-    "revenue": "Revenue ($)",
-    "gross_profit": "Gross Profit ($)"
-})
-
-st.dataframe(
-    store_display,
-    width="stretch",
-    hide_index=True,
-    column_config={
-        "Revenue ($)": st.column_config.NumberColumn(
-            format="$%.2f"
-        ),
-        "Gross Profit ($)": st.column_config.NumberColumn(
-            format="$%.2f"
-        ),
-        "Units Sold": st.column_config.NumberColumn(
-            format="%d"
-        )
-    }
+store_data = get_store_performance(
+    **analytics_filters
 )
+
+if not store_data.empty:
+
+    store_display = store_data.head(10).copy()
+
+    store_display = store_display.rename(columns={
+        "Store_Name": "Store",
+        "Store_City": "City",
+        "units_sold": "Units Sold",
+        "revenue": "Revenue ($)",
+        "gross_profit": "Gross Profit ($)"
+    })
+
+    st.dataframe(
+        store_display,
+        width="stretch",
+        hide_index=True,
+        column_config={
+            "Revenue ($)": st.column_config.NumberColumn(
+                format="$%.2f"
+            ),
+            "Gross Profit ($)": st.column_config.NumberColumn(
+                format="$%.2f"
+            ),
+            "Units Sold": st.column_config.NumberColumn(
+                format="%d"
+            )
+        }
+    )
+
+else:
+    st.info("No store performance data for the selected filters.")
 
 st.divider()
 
@@ -347,6 +514,11 @@ st.divider()
 # --------------------------------------------------
 
 st.header("Inventory Health")
+
+st.caption(
+    "Inventory health represents the current database snapshot "
+    "and is not affected by sales date filters."
+)
 
 inventory_data = get_inventory_summary()
 
@@ -395,6 +567,11 @@ st.divider()
 
 st.header("Business Insights")
 
+st.caption(
+    "These insights are calculated using the complete dataset, "
+    "independent of the dashboard filters."
+)
+
 insights = generate_business_insights()
 
 for insight in insights:
@@ -426,6 +603,11 @@ st.header("Automated Business Intelligence")
 st.write(
     "Discover revenue trends, unusual performance patterns, "
     "business risks and growth opportunities."
+)
+
+st.caption(
+    "Automated intelligence findings currently use the complete "
+    "dataset, independent of dashboard filters."
 )
 
 intelligence_findings = generate_intelligence_findings()
@@ -479,9 +661,10 @@ st.write(
 )
 
 st.info(
-    "Generating a report makes one Groq API request for its AI narrative. "
-    "This may consume your available free-tier API quota. "
-    "No paid upgrade or payment is initiated by this application."
+    "The PDF report currently uses the complete dataset, independent "
+    "of dashboard filters. Generating a report makes one Groq API "
+    "request for its AI narrative. This may consume your available "
+    "free-tier API quota. No paid upgrade or payment is initiated."
 )
 
 
@@ -507,7 +690,6 @@ if st.button(
     type="primary"
 ):
 
-    # Clear any previous report before generating a new one.
     st.session_state.report_pdf_bytes = None
     st.session_state.report_data = None
     st.session_state.report_narrative = None
@@ -521,7 +703,6 @@ if st.button(
 
         st.session_state.report_data = report_data
 
-        # One Groq request for the complete report narrative.
         try:
 
             with st.spinner("Generating AI-powered report narrative..."):
@@ -534,9 +715,7 @@ if st.button(
 
         except Exception as ai_error:
 
-            # Continue report generation without AI narrative.
             st.session_state.report_ai_error = str(ai_error)
-
             st.session_state.report_narrative = None
 
         with st.spinner("Building your PDF report..."):
@@ -641,6 +820,11 @@ st.header("Ask BizPulse AI")
 st.write(
     "Ask questions about business performance, products, "
     "sales, stores, categories and inventory."
+)
+
+st.caption(
+    "The chatbot currently analyses the complete dataset, "
+    "independent of dashboard filters."
 )
 
 
