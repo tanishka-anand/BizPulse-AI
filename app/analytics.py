@@ -2,7 +2,6 @@
 import pandas as pd
 from app.database import get_connection
 
-
 # --------------------------------------------------
 # FILTER OPTIONS
 # --------------------------------------------------

@@ -16,6 +16,7 @@ from analytics import (
 )
 from insights import generate_business_insights
 from intelligence import generate_intelligence_findings
+from recommendations import generate_recommendations
 from chatbot import run_chatbot
 from report_generator import (
     collect_report_data,
@@ -194,8 +195,6 @@ store_lookup = {
 available_stores = list(store_lookup.keys())
 available_categories = filter_options["categories"]
 
-# Initialise default filter values once per session.
-
 if "dashboard_date_range" not in st.session_state:
     st.session_state.dashboard_date_range = (
         min_date,
@@ -208,8 +207,6 @@ if "dashboard_stores" not in st.session_state:
 if "dashboard_categories" not in st.session_state:
     st.session_state.dashboard_categories = available_categories.copy()
 
-
-# Clear filters before rendering the widgets.
 
 if st.button("Clear Filters"):
 
@@ -251,15 +248,11 @@ selected_categories = st.multiselect(
 )
 
 
-# Convert selected store names into database IDs.
-
 selected_store_ids = [
     store_lookup[name]
     for name in selected_stores
 ]
 
-
-# A complete date range is required for analytics.
 
 if isinstance(selected_dates, (tuple, list)) and len(selected_dates) == 2:
 
@@ -324,10 +317,7 @@ revenue_display = (
     else f"${revenue:,.2f}"
 )
 
-col1.metric(
-    "Total Revenue",
-    revenue_display
-)
+col1.metric("Total Revenue", revenue_display)
 
 col2.metric(
     "Gross Profit",
@@ -649,6 +639,91 @@ st.divider()
 
 
 # --------------------------------------------------
+# BUSINESS RECOMMENDATIONS & DECISION SUPPORT
+# --------------------------------------------------
+
+st.header("Business Recommendations & Decision Support")
+
+st.write(
+    "Convert identified business trends and performance signals "
+    "into practical actions, with supporting evidence and priority levels."
+)
+
+st.caption(
+    "Recommendations are generated from the complete dataset's "
+    "automated intelligence findings, independent of dashboard filters."
+)
+
+recommendations = generate_recommendations(
+    intelligence_findings
+)
+
+if recommendations:
+
+    for item in recommendations:
+
+        with st.container(border=True):
+
+            st.subheader(item["title"])
+
+            priority = item["priority"]
+
+            st.caption(
+                f'{item["category"]} | Priority: {priority}'
+            )
+
+            if priority == "High":
+                st.error("High Priority")
+
+            elif priority == "Medium":
+                st.warning("Medium Priority")
+
+            else:
+                st.info("Low Priority")
+
+            st.markdown("**Business Observation**")
+            st.write(item["observation"])
+
+            evidence = item["evidence"]
+
+            if evidence:
+
+                render_intelligence_evidence({
+                    "title": item["source_finding"],
+                    "evidence": evidence
+                })
+
+            else:
+
+                st.markdown("**Supporting Evidence**")
+                st.write("No supporting evidence available.")
+
+            st.markdown("**Potential Business Impact**")
+            st.write(item["business_impact"])
+
+            st.markdown("**Recommended Action**")
+            st.write(item["recommendation"])
+
+            st.markdown("**Action Steps**")
+
+            for step in item["action_steps"]:
+                st.markdown(f"- {step}")
+
+else:
+
+    st.info(
+        "No actionable recommendations are currently available."
+    )
+
+st.caption(
+    "Recommendations are rule-based decision-support suggestions. "
+    "Validate them against operational context before taking action."
+)
+
+st.divider()
+
+
+# --------------------------------------------------
 # BUSINESS REPORT GENERATION
 # --------------------------------------------------
 
@@ -668,8 +743,6 @@ st.info(
 )
 
 
-# Initialise report state once per user session.
-
 if "report_pdf_bytes" not in st.session_state:
     st.session_state.report_pdf_bytes = None
 
@@ -682,8 +755,6 @@ if "report_narrative" not in st.session_state:
 if "report_ai_error" not in st.session_state:
     st.session_state.report_ai_error = None
 
-
-# Generate only after an explicit button click.
 
 if st.button(
     "Generate Business Report",
@@ -744,8 +815,6 @@ if st.button(
             f"Report generation failed: {report_error}"
         )
 
-
-# Display the generated report without making another API request.
 
 if st.session_state.report_pdf_bytes:
 
@@ -828,13 +897,9 @@ st.caption(
 )
 
 
-# Initialise conversation history.
-
 if "chat_history" not in st.session_state:
     st.session_state.chat_history = []
 
-
-# Clear conversation button.
 
 if st.button("Clear Conversation"):
 
@@ -842,14 +907,10 @@ if st.button("Clear Conversation"):
     st.rerun()
 
 
-# Chat input.
-
 user_prompt = st.chat_input(
     "Ask a business question..."
 )
 
-
-# Process a new question.
 
 if user_prompt:
 
@@ -872,8 +933,6 @@ if user_prompt:
         "content": ai_response
     })
 
-
-# Display conversation.
 
 for message in st.session_state.chat_history:
 
