@@ -1,5 +1,8 @@
 
-from app.recommendations import generate_recommendations
+from app.recommendations import (
+    consolidate_findings,
+    generate_recommendations
+)
 
 
 def test_generate_recommendations_from_findings():
@@ -22,11 +25,39 @@ def test_generate_recommendations_from_findings():
     recommendations = generate_recommendations(findings)
 
     assert len(recommendations) == 1
-    assert recommendations[0]["source_finding"] == "Recent Revenue Decline"
+    assert recommendations[0]["source_finding"] == "Revenue Performance Risk"
+    assert "Recent Revenue Decline" in recommendations[0]["related_findings"]
     assert recommendations[0]["priority"] == "High"
-    assert recommendations[0]["category"] == "Revenue Trend"
-    assert recommendations[0]["observation"] == "Revenue declined by 12.75%."
-    assert recommendations[0]["evidence"]["change_percentage"] == -12.75
+    assert recommendations[0]["category"] == "Revenue Performance"
+
+
+def test_overlapping_revenue_findings_are_consolidated():
+
+    findings = [
+        {
+            "title": "Recent Revenue Decline",
+            "category": "Revenue Trend",
+            "priority": "High",
+            "observation": "Revenue declined.",
+            "evidence": {"change_percentage": -12.75},
+            "recommendation": "Investigate decline."
+        },
+        {
+            "title": "Unusually Low Revenue Observations",
+            "category": "Anomaly Detection",
+            "priority": "High",
+            "observation": "Unusual low revenue detected.",
+            "evidence": {"anomaly_count": 2},
+            "recommendation": "Investigate anomalies."
+        }
+    ]
+
+    consolidated = consolidate_findings(findings)
+
+    assert len(consolidated) == 1
+    assert consolidated[0]["title"] == "Revenue Performance Risk"
+    assert len(consolidated[0]["related_findings"]) == 2
+    assert len(consolidated[0]["evidence"]["supporting_evidence"]) == 1
 
 
 def test_recommendation_contains_business_impact():
@@ -148,3 +179,32 @@ def test_multiple_findings_generate_multiple_recommendations():
     assert len(recommendations) == 2
     assert recommendations[0]["priority"] == "High"
     assert recommendations[1]["priority"] == "Medium"
+
+
+def test_consolidation_preserves_original_evidence():
+
+    findings = [
+        {
+            "title": "Recent Revenue Decline",
+            "category": "Revenue Trend",
+            "priority": "High",
+            "observation": "Revenue declined.",
+            "evidence": {"change_percentage": -12.75},
+            "recommendation": "Investigate decline."
+        },
+        {
+            "title": "Unusually Low Revenue Observations",
+            "category": "Anomaly Detection",
+            "priority": "Medium",
+            "observation": "Low revenue detected.",
+            "evidence": {"anomaly_count": 2},
+            "recommendation": "Investigate anomalies."
+        }
+    ]
+
+    consolidated = consolidate_findings(findings)
+
+    evidence = consolidated[0]["evidence"]
+
+    assert evidence["primary_evidence"]["change_percentage"] == -12.75
+    assert evidence["supporting_evidence"][0]["evidence"]["anomaly_count"] == 2

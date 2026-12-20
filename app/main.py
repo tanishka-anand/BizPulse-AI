@@ -40,15 +40,66 @@ st.set_page_config(
 # INTELLIGENCE EVIDENCE FORMATTER
 # --------------------------------------------------
 
-def render_intelligence_evidence(finding):
+
+def render_intelligence_evidence(finding, show_heading=True):
     """Display structured intelligence evidence in a readable format."""
 
     evidence = finding["evidence"]
     title = finding["title"]
 
-    st.markdown("**Supporting Evidence**")
+    if show_heading:
+        st.markdown("**Supporting Evidence**")
 
-    if title in [
+    # Consolidated revenue risk: revenue decline + anomaly evidence
+    if title == "Revenue Performance Risk":
+
+        primary_evidence = evidence.get("primary_evidence", {})
+        supporting_evidence = evidence.get("supporting_evidence", [])
+
+        st.markdown("**Revenue Movement**")
+
+        if "change_percentage" in primary_evidence:
+            col1, col2, col3 = st.columns(3)
+
+            col1.metric(
+                "Revenue Change",
+                f"{primary_evidence['change_percentage']:+.2f}%"
+            )
+
+            col2.metric(
+                "Previous Period Revenue",
+                f"${primary_evidence['previous_revenue']:,.2f}"
+            )
+
+            col3.metric(
+                "Recent Period Revenue",
+                f"${primary_evidence['recent_revenue']:,.2f}"
+            )
+
+        elif "observations" in primary_evidence:
+            render_intelligence_evidence({
+                "title": "Unusually Low Revenue Observations",
+                "evidence": primary_evidence
+            }, show_heading=False)
+
+        if supporting_evidence:
+            st.markdown("**Additional Statistical Signals**")
+
+            for supporting_finding in supporting_evidence:
+                st.caption(supporting_finding["title"])
+
+                render_intelligence_evidence({
+                    "title": supporting_finding["title"],
+                    "evidence": supporting_finding["evidence"]
+                }, show_heading=False)
+
+        st.caption(
+            "Combined findings represent related revenue risk signals. "
+            "Statistical anomalies require investigation and are not "
+            "confirmed business problems."
+        )
+
+    elif title in [
         "Recent Revenue Decline",
         "Recent Revenue Growth"
     ]:
@@ -155,7 +206,6 @@ def render_intelligence_evidence(finding):
 
     else:
         st.write("Supporting evidence is unavailable.")
-
 
 # --------------------------------------------------
 # APPLICATION HEADER

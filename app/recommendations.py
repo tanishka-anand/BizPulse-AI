@@ -1,32 +1,131 @@
 
 """
 AI Business Decision Support
-Converts business intelligence findings into actionable recommendations.
+
+Consolidates related business intelligence findings and
+converts them into prioritised, actionable recommendations.
 """
+
+
+def consolidate_findings(findings):
+    """
+    Consolidate overlapping findings while preserving their evidence.
+
+    Revenue decline and unusually low revenue observations are grouped
+    into one revenue-risk recommendation when both are present.
+    """
+
+    consolidated = []
+    revenue_risk_titles = {
+        "Recent Revenue Decline",
+        "Unusually Low Revenue Observations"
+    }
+
+    revenue_risk_findings = [
+        finding for finding in findings
+        if finding.get("title") in revenue_risk_titles
+    ]
+
+    if revenue_risk_findings:
+
+        primary_finding = next(
+            (
+                finding for finding in revenue_risk_findings
+                if finding.get("title") == "Recent Revenue Decline"
+            ),
+            revenue_risk_findings[0]
+        )
+
+        supporting_findings = [
+            finding for finding in revenue_risk_findings
+            if finding is not primary_finding
+        ]
+
+        combined_evidence = {
+            "primary_evidence": primary_finding.get("evidence", {}),
+            "supporting_evidence": [
+                {
+                    "title": finding.get("title"),
+                    "evidence": finding.get("evidence", {})
+                }
+                for finding in supporting_findings
+            ]
+        }
+
+        combined_observation = primary_finding.get(
+            "observation", ""
+        )
+
+        if supporting_findings:
+            combined_observation += (
+                " Additional statistical anomaly signals "
+                "were detected in the revenue history."
+            )
+
+        consolidated.append({
+            "title": "Revenue Performance Risk",
+            "category": "Revenue Performance",
+            "finding_type": "Risk",
+            "priority": "High" if any(
+                finding.get("priority") == "High"
+                for finding in revenue_risk_findings
+            ) else "Medium",
+            "observation": combined_observation,
+            "evidence": combined_evidence,
+            "recommendation": (
+                "Investigate the recent revenue movement alongside "
+                "the unusual monthly observations. Compare product, "
+                "category and store performance to identify the "
+                "main contributors."
+            ),
+            "related_findings": [
+                finding.get("title")
+                for finding in revenue_risk_findings
+            ]
+        })
+
+    for finding in findings:
+
+        if finding.get("title") in revenue_risk_titles:
+            continue
+
+        consolidated.append({
+            **finding,
+            "related_findings": [
+                finding.get("title")
+            ]
+        })
+
+    return consolidated
 
 
 def generate_recommendations(findings=None):
     """
-    Generate structured business recommendations from intelligence findings.
+    Generate structured recommendations from business intelligence findings.
     """
 
     if findings is None:
         from app.intelligence import generate_intelligence_findings
         findings = generate_intelligence_findings()
 
+    consolidated_findings = consolidate_findings(findings)
+
     recommendations = []
 
     recommendation_templates = {
-        "Recent Revenue Decline": {
+
+        "Revenue Performance Risk": {
             "business_impact": (
-                "Continued revenue decline may affect business growth "
-                "and profitability."
+                "Sustained revenue weakness or unusual revenue "
+                "movements may affect business growth and profitability. "
+                "Further investigation is needed to identify the cause."
             ),
             "action_steps": [
-                "Compare revenue by product, category and store.",
-                "Identify the segments contributing most to the decline.",
-                "Investigate operational or sales factors behind the change.",
-                "Monitor performance in subsequent reporting periods."
+                "Compare revenue across the affected reporting periods.",
+                "Identify products, categories and stores contributing most.",
+                "Investigate whether the movement is broad-based or isolated.",
+                "Review operational factors before taking corrective action.",
+                "Monitor subsequent reporting periods for recovery."
             ]
         },
 
@@ -36,23 +135,10 @@ def generate_recommendations(findings=None):
                 "successful products and business segments."
             ),
             "action_steps": [
-                "Identify the products and stores driving growth.",
+                "Identify products and stores driving revenue growth.",
                 "Check whether growth is consistent across periods.",
                 "Review inventory availability for high-performing products.",
                 "Monitor whether the growth continues."
-            ]
-        },
-
-        "Unusually Low Revenue Observations": {
-            "business_impact": (
-                "Unusual revenue declines may indicate performance issues "
-                "requiring further investigation."
-            ),
-            "action_steps": [
-                "Review sales performance during the affected months.",
-                "Compare affected stores and product categories.",
-                "Check for unusual changes in product-level sales.",
-                "Investigate potential operational causes."
             ]
         },
 
@@ -63,7 +149,7 @@ def generate_recommendations(findings=None):
             ),
             "action_steps": [
                 "Identify products and stores contributing to the increase.",
-                "Compare the performance with surrounding months.",
+                "Compare performance with surrounding months.",
                 "Review stock availability during the affected period.",
                 "Determine whether the increase was sustained."
             ]
@@ -75,7 +161,7 @@ def generate_recommendations(findings=None):
                 "business performance."
             ),
             "action_steps": [
-                "Identify the categories contributing to growth.",
+                "Identify categories contributing to growth.",
                 "Compare performance across individual stores.",
                 "Review the strongest-performing products.",
                 "Monitor growth across future comparable periods."
@@ -96,7 +182,7 @@ def generate_recommendations(findings=None):
         }
     }
 
-    for finding in findings:
+    for finding in consolidated_findings:
 
         title = finding.get("title", "")
 
@@ -108,7 +194,12 @@ def generate_recommendations(findings=None):
         recommendations.append({
             "title": f"Action: {title}",
             "source_finding": title,
-            "category": finding.get("category", "Business Performance"),
+            "related_findings": finding.get(
+                "related_findings", [title]
+            ),
+            "category": finding.get(
+                "category", "Business Performance"
+            ),
             "priority": finding.get("priority", "Low"),
             "observation": finding.get("observation", ""),
             "evidence": finding.get("evidence", {}),
