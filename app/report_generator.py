@@ -1,4 +1,6 @@
+
 from datetime import datetime, timezone
+import json
 
 try:
     from app.analytics import (
@@ -16,6 +18,7 @@ try:
         detect_revenue_anomalies,
         generate_intelligence_findings,
     )
+    from app.recommendations import generate_recommendations
 
 except ModuleNotFoundError:
     from analytics import (
@@ -33,7 +36,12 @@ except ModuleNotFoundError:
         detect_revenue_anomalies,
         generate_intelligence_findings,
     )
+    from recommendations import generate_recommendations
 
+
+# --------------------------------------------------
+# DATA VALIDATION
+# --------------------------------------------------
 
 def _validate_dataframe(data, section_name):
     """Validate that a report section contains usable tabular data."""
@@ -94,6 +102,10 @@ def _get_reporting_period(monthly_data):
         "end_date": last_month.strftime("%Y-%m-%d"),
     }
 
+
+# --------------------------------------------------
+# REPORT DATA COLLECTION
+# --------------------------------------------------
 
 def collect_report_data():
     """
@@ -171,6 +183,16 @@ def collect_report_data():
             "Intelligence findings must be returned as a list."
         )
 
+    # Generate consolidated recommendations from existing findings.
+    recommendations = generate_recommendations(
+        intelligence_findings
+    )
+
+    if not isinstance(recommendations, list):
+        raise TypeError(
+            "Business recommendations must be returned as a list."
+        )
+
     reporting_period = _get_reporting_period(
         monthly_performance
     )
@@ -207,6 +229,8 @@ def collect_report_data():
             "findings": intelligence_findings,
         },
 
+        "recommendations": recommendations,
+
         "methodology": {
             "revenue_basis": (
                 "Estimated using product list price multiplied "
@@ -236,10 +260,14 @@ def collect_report_data():
     return report_data
 
 
+# --------------------------------------------------
+# AI REPORT NARRATIVE
+# --------------------------------------------------
+
 def generate_ai_report_narrative(report_data):
     """
-    Generate a business report narrative using verified
-    report data and a single Groq API request.
+    Generate an evidence-based business report narrative
+    using verified data and one Groq API request.
     """
 
     try:
@@ -247,78 +275,159 @@ def generate_ai_report_narrative(report_data):
     except ModuleNotFoundError:
         from llm import get_groq_client, MODEL_NAME
 
-    import json
-
     trends = report_data["intelligence"]["revenue_trends"]
-    anomalies = report_data["intelligence"]["revenue_anomalies"]
 
     context = {
         "reporting_period": report_data["metadata"]["reporting_period"],
+
         "kpis": report_data["kpis"],
+
         "top_products": (
             report_data["performance"]["top_products"]
             .head(5)
             .to_dict(orient="records")
         ),
+
         "categories": (
             report_data["performance"]["categories"]
+            .head(5)
             .to_dict(orient="records")
         ),
-        "recent_trends": trends,
-        "anomalies": anomalies,
-        "business_insights": report_data["insights"],
-        "intelligence_findings": (
-            report_data["intelligence"]["findings"]
+
+        "top_stores": (
+            report_data["performance"]["stores"]
+            .head(5)
+            .to_dict(orient="records")
         ),
+
+        "revenue_trends": {
+            "status": trends.get("status"),
+            "recent_period_comparison": trends.get(
+                "recent_period_comparison", {}
+            ),
+            "year_over_year": trends.get("year_over_year", []),
+        },
+
+        "business_insights": report_data["insights"],
+
+        "consolidated_recommendations": [
+            {
+                "title": item.get("title"),
+                "priority": item.get("priority"),
+                "observation": item.get("observation"),
+                "evidence": item.get("evidence"),
+                "business_impact": item.get("business_impact"),
+                "recommendation": item.get("recommendation"),
+                "action_steps": item.get("action_steps"),
+            }
+            for item in report_data["recommendations"]
+        ],
+
         "inventory_summary": (
             report_data["inventory"]["summary"]
             .to_dict(orient="records")
         ),
+
         "methodology": report_data["methodology"],
     }
 
+    compact_context = json.dumps(
+        context,
+        default=str,
+        separators=(",", ":"),
+    )
+
     prompt = f"""
-You are the senior business analyst for BizPulse AI.
+Prepare a concise, professional business performance report
+for BizPulse AI using only the verified business data below.
 
-Prepare a professional business performance report narrative
-using ONLY the verified information in the supplied data.
-
-REPORT REQUIREMENTS:
+Use exactly these eight headings:
 
 1. Executive Summary
 2. Financial Performance Analysis
 3. Product and Category Performance
-4. Revenue Trends and Anomalies
-5. Inventory Risks
-6. Growth Opportunities
-7. Prioritized Business Recommendations
+4. Store Performance Analysis
+5. Revenue Trends
+6. Inventory Risks
+7. Growth Opportunities
+8. Prioritized Business Recommendations
 
-STRICT RULES:
+REPORT LENGTH AND FORMAT:
 
-- Never invent numbers, dates, events, or business facts.
-- Use only figures present in the supplied data.
-- Clearly distinguish year-over-year growth from recent
-  three-month revenue movement.
-- Statistical anomalies are signals for investigation,
-  not proof of business problems.
-- Do not treat overlapping revenue findings as independent
-  confirmed problems.
-- Explain that revenue is estimated using list price multiplied
+- Write approximately 300-400 words in total.
+- Include all eight sections.
+- Use 2-3 concise sentences per section where practical.
+- Use professional business language.
+- Include only the most relevant verified figures.
+- Avoid repeating the same figures unnecessarily.
+- Do not create Markdown tables.
+- Keep the report factual and concise.
+
+CRITICAL RECOMMENDATION RULE:
+
+The supplied consolidated_recommendations are the ONLY
+authorized business recommendations.
+
+- Do not create additional recommendations or action items.
+- Do not introduce new priorities.
+- Preserve the supplied recommendation titles and priorities.
+- Summarize only their supplied observations, evidence and actions.
+- Do not add product-margin analysis or other new initiatives
+  unless explicitly included in the supplied recommendations.
+- Present every supplied consolidated recommendation.
+
+NUMERICAL ACCURACY:
+
+- Use only figures supplied in the context.
+- Verify comparison direction and reporting periods.
+- Do not invent calculations or metrics.
+- Do not invent profitability rankings.
+- Do not infer causes of revenue or profit movements.
+- Do not predict future performance.
+
+BUSINESS DATA LIMITATIONS:
+
+- Revenue is estimated using product list price multiplied
   by units sold, not actual realized revenue.
-- Inventory is a snapshot, not a demand forecast or inventory history.
-- Do not recommend specific reorder quantities from this snapshot.
-- Frame out-of-stock, critical-stock and low-stock counts as
-  screening signals. Recommend validating them against current
-  demand, supplier lead times and open purchase orders before
-  making replenishment decisions.
-- Do not invent customer or transaction-level behavior.
-- Keep the language professional and decision-oriented.
-- Use concise headings and bullet points.
-- Recommendations must be supported by the supplied evidence.
+- Inventory is a snapshot, not historical inventory movement.
+- Do not recommend specific reorder quantities.
+- Stock classifications are screening indicators.
+- Statistical anomalies require investigation and are not
+  confirmed business problems.
+- The anomaly analysis does not adjust for seasonality.
+- Do not invent customer, payment, discount or returns behaviour.
+
+SECTION GUIDANCE:
+
+Executive Summary:
+Summarize financial performance and the main business risks.
+
+Financial Performance Analysis:
+Summarize revenue, COGS, gross profit and gross margin.
+
+Product and Category Performance:
+Describe the strongest supplied product and category figures.
+
+Store Performance Analysis:
+Discuss the supplied top-performing stores using actual figures.
+
+Revenue Trends:
+Distinguish recent three-month movement from year-over-year growth.
+
+Inventory Risks:
+Summarize stock-status distribution and its limitations.
+
+Growth Opportunities:
+Discuss only opportunities directly supported by the supplied data.
+Do not introduce new recommendations or future predictions.
+
+Prioritized Business Recommendations:
+Present only the supplied consolidated recommendations,
+respecting their titles, priorities and evidence.
 
 VERIFIED BUSINESS DATA:
 
-{json.dumps(context, default=str, indent=2)}
+{compact_context}
 """
 
     client = get_groq_client()
@@ -330,7 +439,9 @@ VERIFIED BUSINESS DATA:
                 "role": "system",
                 "content": (
                     "You are a rigorous business intelligence analyst. "
-                    "Never fabricate or assume business metrics."
+                    "Your highest priorities are factual accuracy, "
+                    "numerical consistency and evidence-based reporting. "
+                    "Never invent business recommendations."
                 ),
             },
             {
@@ -338,13 +449,23 @@ VERIFIED BUSINESS DATA:
                 "content": prompt,
             },
         ],
-        max_completion_tokens=1800,
-        temperature=0.2,
+        max_completion_tokens=900,
+        temperature=0.1,
     )
 
-    narrative = response.choices[0].message.content
+    choice = response.choices[0]
+
+    if getattr(choice, "finish_reason", None) == "length":
+        raise ValueError(
+            "The AI report narrative was truncated. "
+            "Please regenerate the report."
+        )
+
+    narrative = choice.message.content
 
     if not narrative or not narrative.strip():
-        raise ValueError("The AI returned an empty report narrative.")
+        raise ValueError(
+            "The AI returned an empty report narrative."
+        )
 
     return narrative.strip()

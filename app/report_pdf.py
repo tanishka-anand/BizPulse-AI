@@ -5,7 +5,7 @@ from xml.sax.saxutils import escape
 import pandas as pd
 
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_LEFT
+from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import (
     getSampleStyleSheet,
@@ -199,7 +199,7 @@ class RevenueBarChart(Flowable):
     def draw(self):
         canvas = self.canv
 
-        data = self.monthly_data.sort_values('sales_month').copy()
+        data = self.monthly_data.sort_values("sales_month").copy()
 
         if data.empty:
             return
@@ -212,6 +212,10 @@ class RevenueBarChart(Flowable):
         ]
 
         maximum = max(values) if values else 1
+
+        if maximum <= 0:
+            return
+
         chart_bottom = 29
         chart_top = self.height - 12
         chart_height = chart_top - chart_bottom
@@ -361,7 +365,13 @@ class InventoryBarChart(Flowable):
 # --------------------------------------------------
 
 def _add_narrative(story, narrative, styles):
-    """Render AI-generated narrative with simple headings and bullets."""
+    """
+    Render the first seven AI narrative sections.
+
+    Section 8, Prioritized Business Recommendations, is excluded
+    because the dedicated structured recommendations section
+    already displays the authoritative recommendations.
+    """
 
     if not narrative:
         story.append(
@@ -372,10 +382,26 @@ def _add_narrative(story, narrative, styles):
         )
         return
 
+    skip_recommendations = False
+
     for line in narrative.splitlines():
         line = line.strip()
 
         if not line:
+            continue
+
+        # Normalize Markdown bold markers for heading detection.
+        normalized_line = line.strip("*").strip()
+
+        # Detect the eighth narrative section.
+        if (
+            normalized_line.startswith("8.")
+            and "Prioritized Business Recommendations" in normalized_line
+        ):
+            skip_recommendations = True
+
+        # Ignore section 8 and everything after it.
+        if skip_recommendations:
             continue
 
         if line.startswith("#"):
@@ -405,6 +431,185 @@ def _add_narrative(story, narrative, styles):
                     styles["BodyTextCustom"],
                 )
             )
+
+
+# --------------------------------------------------
+# BUSINESS RECOMMENDATIONS RENDERER
+# --------------------------------------------------
+
+def _add_business_recommendations(story, recommendations, styles):
+    """Render consolidated, prioritised business recommendations."""
+
+    story.append(
+        _paragraph(
+            "Business Recommendations & Decision Support",
+            styles["SectionHeading"],
+        )
+    )
+
+    if not recommendations:
+        story.append(
+            _paragraph(
+                "No actionable recommendations were generated "
+                "from the available business intelligence findings.",
+                styles["BodyTextCustom"],
+            )
+        )
+        return
+
+    for recommendation in recommendations:
+
+        priority = recommendation.get("priority", "Low")
+
+        content = [
+            _paragraph(
+                recommendation.get(
+                    "title",
+                    "Business Recommendation",
+                ),
+                styles["NarrativeHeading"],
+            ),
+            _paragraph(
+                f"Priority: {priority} | "
+                f"Category: {recommendation.get('category', 'General')}",
+                styles["SmallTextCustom"],
+            ),
+            _paragraph(
+                f"Observation: "
+                f"{recommendation.get('observation', 'Not available')}",
+                styles["BodyTextCustom"],
+            ),
+            _paragraph(
+                f"Business Impact: "
+                f"{recommendation.get('business_impact', 'Not available')}",
+                styles["BodyTextCustom"],
+            ),
+            _paragraph(
+                f"Recommended Action: "
+                f"{recommendation.get('recommendation', 'Not available')}",
+                styles["BodyTextCustom"],
+            ),
+        ]
+
+        evidence = recommendation.get("evidence", {})
+
+        if evidence:
+            content.append(
+                _paragraph(
+                    "Supporting Evidence:",
+                    styles["SmallTextCustom"],
+                )
+            )
+
+            if "primary_evidence" in evidence:
+
+                primary = evidence["primary_evidence"]
+
+                if "change_percentage" in primary:
+
+                    content.append(
+                        _paragraph(
+                            f"Revenue change: "
+                            f"{primary['change_percentage']:+.2f}%",
+                            styles["BodyTextCustom"],
+                        )
+                    )
+
+                    content.append(
+                        _paragraph(
+                            f"Previous period revenue: "
+                            f"{_format_currency(primary['previous_revenue'])}",
+                            styles["BodyTextCustom"],
+                        )
+                    )
+
+                    content.append(
+                        _paragraph(
+                            f"Recent period revenue: "
+                            f"{_format_currency(primary['recent_revenue'])}",
+                            styles["BodyTextCustom"],
+                        )
+                    )
+
+                elif "observations" in primary:
+
+                    content.append(
+                        _paragraph(
+                            f"Unusual observations: "
+                            f"{primary.get('anomaly_count', 0)}",
+                            styles["BodyTextCustom"],
+                        )
+                    )
+
+                for supporting in evidence.get(
+                    "supporting_evidence", []
+                ):
+                    supporting_data = supporting.get("evidence", {})
+
+                    content.append(
+                        _paragraph(
+                            f"{supporting.get('title', 'Supporting finding')}: "
+                            f"{supporting_data.get('anomaly_count', 0)} "
+                            "unusual observation(s).",
+                            styles["BodyTextCustom"],
+                        )
+                    )
+
+            elif "change_percentage" in evidence:
+
+                content.append(
+                    _paragraph(
+                        f"Revenue change: "
+                        f"{evidence['change_percentage']:+.2f}%",
+                        styles["BodyTextCustom"],
+                    )
+                )
+
+            elif "growth_percentage" in evidence:
+
+                content.append(
+                    _paragraph(
+                        f"Year-over-year growth: "
+                        f"{evidence['growth_percentage']:+.2f}%",
+                        styles["BodyTextCustom"],
+                    )
+                )
+
+            else:
+
+                content.append(
+                    _paragraph(
+                        "Supporting evidence is available in the "
+                        "consolidated recommendation data.",
+                        styles["BodyTextCustom"],
+                    )
+                )
+
+        action_steps = recommendation.get("action_steps", [])
+
+        if action_steps:
+
+            content.append(
+                _paragraph(
+                    "Action Steps:",
+                    styles["SmallTextCustom"],
+                )
+            )
+
+            for index, step in enumerate(action_steps, start=1):
+
+                content.append(
+                    _paragraph(
+                        f"{index}. {step}",
+                        styles["BodyTextCustom"],
+                    )
+                )
+
+        story.append(
+            KeepTogether(content)
+        )
+
+        story.append(Spacer(1, 4 * mm))
 
 
 # --------------------------------------------------
@@ -548,15 +753,20 @@ def generate_pdf_report(report_data, ai_narrative=None):
         ("Gross Margin", f'{kpis["gross_profit_margin"]:.2f}%'),
         ("Transactions", _format_number(kpis["total_transactions"])),
         ("Units Sold", _format_number(kpis["total_units_sold"])),
-        ("Average Selling Price", _format_currency(kpis["average_selling_price"])),
+        (
+            "Average Selling Price",
+            _format_currency(kpis["average_selling_price"]),
+        ),
     ]
 
     kpi_rows = []
 
     for index in range(0, len(kpi_items), 3):
+
         row = []
 
         for label, value in kpi_items[index:index + 3]:
+
             cell = [
                 _paragraph(value, styles["KpiValue"]),
                 Spacer(1, 2),
@@ -615,6 +825,7 @@ def generate_pdf_report(report_data, ai_narrative=None):
     ]]
 
     for row in products.head(10).itertuples():
+
         product_rows.append([
             str(row.Product_Name),
             _format_number(row.units_sold),
@@ -651,6 +862,7 @@ def generate_pdf_report(report_data, ai_narrative=None):
     ]]
 
     for row in categories.itertuples():
+
         category_rows.append([
             str(row.Product_Category),
             _format_number(row.units_sold),
@@ -670,13 +882,6 @@ def generate_pdf_report(report_data, ai_narrative=None):
     # STORE PERFORMANCE
     # --------------------------------------------------
 
-    story.append(
-        _paragraph(
-            "Store Performance — Top 10",
-            styles["SectionHeading"],
-        )
-    )
-
     stores = performance["stores"].head(10)
 
     store_rows = [[
@@ -687,6 +892,7 @@ def generate_pdf_report(report_data, ai_narrative=None):
     ]]
 
     for row in stores.itertuples():
+
         store_rows.append([
             str(row.Store_Name),
             str(row.Store_City),
@@ -695,11 +901,17 @@ def generate_pdf_report(report_data, ai_narrative=None):
         ])
 
     story.append(
-        _build_table(
-            store_rows,
-            [58 * mm, 32 * mm, 35 * mm, 35 * mm],
-            styles,
-        )
+        KeepTogether([
+            _paragraph(
+                "Store Performance — Top 10",
+                styles["SectionHeading"],
+            ),
+            _build_table(
+                store_rows,
+                [58 * mm, 32 * mm, 35 * mm, 35 * mm],
+                styles,
+            ),
+        ])
     )
 
     # --------------------------------------------------
@@ -731,6 +943,7 @@ def generate_pdf_report(report_data, ai_narrative=None):
         )
 
         if comparison:
+
             story.append(
                 _paragraph(
                     "Recent Period Comparison",
@@ -756,17 +969,16 @@ def generate_pdf_report(report_data, ai_narrative=None):
 
             story.append(
                 _paragraph(
-                    f"Change: {comparison['change_percentage']:+.2f}%",
+                    f"Change: "
+                    f"{comparison['change_percentage']:+.2f}%",
                     styles["BodyTextCustom"],
                 )
             )
 
-        # FIX: year_over_year is a list of dictionaries,
-        # not a single dictionary.
-
         yoy_data = trends.get("year_over_year", [])
 
         if yoy_data:
+
             yoy = yoy_data[0]
 
             story.append(
@@ -786,7 +998,7 @@ def generate_pdf_report(report_data, ai_narrative=None):
                 )
             )
 
-        # --------------------------------------------------
+    # --------------------------------------------------
     # INVENTORY HEALTH
     # --------------------------------------------------
 
@@ -818,10 +1030,10 @@ def generate_pdf_report(report_data, ai_narrative=None):
             ),
         ])
     )
+
     # --------------------------------------------------
     # BUSINESS INSIGHTS
     # --------------------------------------------------
-
 
     story.append(
         _paragraph(
@@ -855,41 +1067,14 @@ def generate_pdf_report(report_data, ai_narrative=None):
         )
 
     # --------------------------------------------------
-    # AUTOMATED INTELLIGENCE
+    # CONSOLIDATED BUSINESS RECOMMENDATIONS
     # --------------------------------------------------
 
-    story.append(
-        _paragraph(
-            "Automated Business Intelligence",
-            styles["SectionHeading"],
-        )
+    _add_business_recommendations(
+        story,
+        report_data.get("recommendations", []),
+        styles,
     )
-
-    findings = report_data["intelligence"]["findings"]
-
-    for finding in findings:
-
-        story.append(
-            KeepTogether([
-                _paragraph(
-                    finding["title"],
-                    styles["NarrativeHeading"],
-                ),
-                _paragraph(
-                    f"Type: {finding['finding_type']} | "
-                    f"Priority: {finding['priority']}",
-                    styles["SmallTextCustom"],
-                ),
-                _paragraph(
-                    finding["observation"],
-                    styles["BodyTextCustom"],
-                ),
-                _paragraph(
-                    f"Recommended Action: {finding['recommendation']}",
-                    styles["BodyTextCustom"],
-                ),
-            ])
-        )
 
     # --------------------------------------------------
     # AI-GENERATED REPORT NARRATIVE
