@@ -194,7 +194,7 @@ python -m compileall -q app
 
 ## Project Status
 
-BizPulse AI is an independently developed business intelligence platform featuring interactive analytics, AI-assisted business analysis, automated insights and reporting.
+BizPulse AI is an independently developed, ongoing business intelligence platform. It is actively being developed and enhanced with AI-powered analytics, business insights, natural-language SQL querying and automated reporting.
 
 ## Author
 
