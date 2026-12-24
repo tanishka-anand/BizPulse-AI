@@ -1,4 +1,4 @@
-
+﻿
 import streamlit as st
 
 from app.insights import generate_business_insights
@@ -102,15 +102,24 @@ def render_intelligence_page():
 
     st.divider()
 
+
     # --------------------------------------------------
     # METHODOLOGY
     # --------------------------------------------------
 
-    st.subheader("Understanding Automated Findings")
+    st.divider()
 
-    st.info(
-        "Automated findings are generated using rule-based analysis "
-        "and statistical methods. Statistical anomalies are signals "
-        "requiring investigation, not confirmed business problems. "
-        "Review all findings in the context of actual business operations."
-    )
+    with st.container(border=True):
+
+        st.subheader("Understanding Automated Findings")
+
+        st.write(
+            "Automated findings are generated using rule-based analysis "
+            "and statistical methods."
+        )
+
+        st.write(
+            "Statistical anomalies are signals requiring investigation, "
+            "not confirmed business problems. Review all findings in "
+            "the context of actual business operations before making decisions."
+        )

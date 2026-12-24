@@ -42,6 +42,21 @@ INVENTORY CLASSIFICATION:
 - Stock_On_Hand <= 15: Low Stock
 - Stock_On_Hand > 15: Healthy Stock
 
+INVENTORY AGGREGATION RULES:
+- When the user asks for product-level inventory or wants to
+  identify products with the lowest or highest stock, aggregate
+  Stock_On_Hand across all stores using SUM().
+- Group product-level results by Product_ID and Product_Name.
+- Return one row per product, not one row per store-product record.
+- When the user explicitly asks for inventory by store, group by
+  Store_ID and Store_Name as well as the product where applicable.
+- When the user asks for a specific product's stock across stores,
+  return the aggregated stock across all stores.
+- When the user asks for a specific product's stock at each store,
+  retain separate store-level records.
+- Never use individual inventory rows to answer a product-level
+  total stock question.
+
 SQL RESTRICTIONS:
 - Generate exactly one SELECT query.
 - Use only approved tables and columns.

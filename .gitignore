@@ -1,4 +1,4 @@
-.venv/
+﻿.venv/
 __pycache__/
 *.py[cod]
 .env
@@ -6,4 +6,7 @@ __pycache__/
 .pytest_cache/
 reports/*.pdf
 reports/*.xlsx
-data/
+
+# Keep the database, exclude raw datasets
+data/*
+!data/bizpulse.duckdb

@@ -1,4 +1,3 @@
-
 import streamlit as st
 
 from app.intelligence import generate_intelligence_findings
@@ -6,150 +5,118 @@ from app.recommendations import generate_recommendations
 from app.shared.components import (
     render_page_header,
     render_intelligence_evidence,
+    render_priority,
 )
 
 
 def render_recommendations_page():
-    """Render consolidated business recommendations and decision support."""
-
     render_page_header(
         "Business Recommendations",
-        "Translate business performance signals into practical, evidence-backed actions."
+        "Translate business performance signals into practical, evidence-backed actions.",
     )
 
     st.caption(
-        "Recommendations are generated from the complete dataset, "
-        "independent of dashboard filters."
+        "Recommendations are generated from the complete dataset "
+        "and are independent of dashboard filters."
     )
-
-    # --------------------------------------------------
-    # GENERATE CONSOLIDATED RECOMMENDATIONS
-    # --------------------------------------------------
 
     intelligence_findings = generate_intelligence_findings()
-
-    recommendations = generate_recommendations(
-        intelligence_findings
-    )
+    recommendations = generate_recommendations(intelligence_findings)
 
     if not recommendations:
-
-        st.info(
-            "No actionable recommendations are currently available."
-        )
-
+        st.info("No actionable recommendations are currently available.")
         return
 
-    # --------------------------------------------------
-    # RECOMMENDATION SUMMARY
-    # --------------------------------------------------
-
     high_priority = sum(
-        1 for item in recommendations
-        if item["priority"] == "High"
+        1 for item in recommendations if item["priority"] == "High"
     )
-
     medium_priority = sum(
-        1 for item in recommendations
-        if item["priority"] == "Medium"
+        1 for item in recommendations if item["priority"] == "Medium"
+    )
+    low_priority = sum(
+        1 for item in recommendations if item["priority"] == "Low"
     )
 
-    low_priority = sum(
-        1 for item in recommendations
-        if item["priority"] == "Low"
-    )
+    st.subheader("Recommendation Overview")
 
     col1, col2, col3, col4 = st.columns(4)
 
-    col1.metric(
-        "Total Recommendations",
-        len(recommendations)
-    )
+    metrics = [
+        ("Total Recommendations", len(recommendations)),
+        ("High Priority", high_priority),
+        ("Medium Priority", medium_priority),
+        ("Low Priority", low_priority),
+    ]
 
-    col2.metric(
-        "High Priority",
-        high_priority
-    )
-
-    col3.metric(
-        "Medium Priority",
-        medium_priority
-    )
-
-    col4.metric(
-        "Low Priority",
-        low_priority
-    )
+    for column, (label, value) in zip(
+        [col1, col2, col3, col4],
+        metrics,
+    ):
+        with column:
+            with st.container(border=True):
+                st.metric(label, value)
 
     st.divider()
 
-    # --------------------------------------------------
-    # RECOMMENDATION DETAILS
-    # --------------------------------------------------
-
-    st.header("Actionable Business Recommendations")
+    st.subheader("Actionable Business Recommendations")
 
     for index, item in enumerate(recommendations, start=1):
 
         with st.container(border=True):
 
-            st.subheader(
-                f"{index}. {item['title']}"
+            header_col, priority_col = st.columns(
+                [4, 1],
+                vertical_alignment="center",
             )
 
-            priority = item["priority"]
+            with header_col:
+                st.markdown(f"### {index}. {item['title']}")
+                st.caption(item["category"])
 
-            st.caption(
-                f'{item["category"]} | Priority: {priority}'
-            )
+            with priority_col:
+                render_priority(item["priority"])
 
-            if priority == "High":
-                st.error("High Priority")
-
-            elif priority == "Medium":
-                st.warning("Medium Priority")
-
-            else:
-                st.info("Low Priority")
+            st.divider()
 
             st.markdown("**Business Observation**")
-
             st.write(item["observation"])
 
-            evidence = item["evidence"]
+            evidence = item.get("evidence")
 
             if evidence:
-
-                render_intelligence_evidence(
-                    {
-                        "title": item["source_finding"],
-                        "evidence": evidence
-                    }
-                )
-
+                with st.expander("View supporting evidence"):
+                    render_intelligence_evidence(
+                        {
+                            "title": item["source_finding"],
+                            "evidence": evidence,
+                        },
+                        show_heading=False,
+                    )
             else:
+                st.caption("No additional supporting evidence available.")
 
-                st.markdown("**Supporting Evidence**")
+            impact_col, action_col = st.columns(2)
 
-                st.write(
-                    "No supporting evidence available."
-                )
+            with impact_col:
+                st.markdown("**Potential Business Impact**")
+                st.write(item["business_impact"])
 
-            st.markdown("**Potential Business Impact**")
-
-            st.write(item["business_impact"])
-
-            st.markdown("**Recommended Action**")
-
-            st.write(item["recommendation"])
+            with action_col:
+                st.markdown("**Recommended Action**")
+                st.write(item["recommendation"])
 
             st.markdown("**Action Steps**")
 
-            for step in item["action_steps"]:
+            action_steps = item.get("action_steps", [])
 
-                st.markdown(
-                    f"- {step}"
-                )
+            if action_steps:
+                for step_number, step in enumerate(
+                    action_steps,
+                    start=1,
+                ):
+                    st.markdown(f"{step_number}. {step}")
+            else:
+                st.caption("No specific action steps provided.")
 
     st.divider()
 

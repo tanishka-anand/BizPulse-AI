@@ -1,4 +1,3 @@
-
 import streamlit as st
 
 from app.chatbot import run_chatbot
@@ -7,11 +6,10 @@ from app.shared.components import render_page_header
 
 
 def render_ai_analyst_page():
-    """Render the dedicated BizPulse AI conversational workspace."""
-
     render_page_header(
         "AI Business Analyst",
-        "Ask questions about business performance, products, sales, stores, categories and inventory."
+        "Ask questions about business performance, products, sales, stores, "
+        "categories and inventory.",
     )
 
     st.caption(
@@ -26,6 +24,9 @@ def render_ai_analyst_page():
     if "chat_history" not in st.session_state:
         st.session_state.chat_history = []
 
+    if "pending_chat_prompt" not in st.session_state:
+        st.session_state.pending_chat_prompt = None
+
     # --------------------------------------------------
     # CHAT CONTROLS
     # --------------------------------------------------
@@ -33,20 +34,19 @@ def render_ai_analyst_page():
     control_col1, control_col2 = st.columns([4, 1])
 
     with control_col2:
-
         if st.button(
             "Clear Conversation",
-            width="stretch",
-            key="clear_chat_conversation"
+            use_container_width=True,
+            key="clear_chat_conversation",
         ):
-
             st.session_state.chat_history = []
+            st.session_state.pending_chat_prompt = None
             st.rerun()
 
     st.divider()
 
     # --------------------------------------------------
-    # WELCOME MESSAGE
+    # EXAMPLE QUESTIONS
     # --------------------------------------------------
 
     if not st.session_state.chat_history:
@@ -56,21 +56,37 @@ def render_ai_analyst_page():
             "Ask a question about your business data to get started."
         )
 
-        st.markdown("**Example questions:**")
+        st.markdown("**Try asking:**")
 
         example_questions = [
             "What is the total business revenue?",
             "Which products generate the highest revenue?",
             "Which stores perform best?",
             "What are the main inventory risks?",
-            "Show me the monthly revenue trend."
+            "Show me the monthly revenue trend.",
         ]
 
-        for question in example_questions:
+        for index in range(0, len(example_questions), 2):
 
-            st.markdown(
-                f"- {question}"
-            )
+            question_cols = st.columns(2)
+
+            for offset, column in enumerate(question_cols):
+
+                question_index = index + offset
+
+                if question_index >= len(example_questions):
+                    continue
+
+                question = example_questions[question_index]
+
+                with column:
+                    if st.button(
+                        question,
+                        use_container_width=True,
+                        key=f"example_question_{question_index}",
+                    ):
+                        st.session_state.pending_chat_prompt = question
+                        st.rerun()
 
     # --------------------------------------------------
     # CONVERSATION HISTORY
@@ -79,50 +95,54 @@ def render_ai_analyst_page():
     for message in st.session_state.chat_history:
 
         with st.chat_message(message["role"]):
-
             st.markdown(message["content"])
 
     # --------------------------------------------------
     # USER INPUT
     # --------------------------------------------------
 
-    user_prompt = st.chat_input(
+    typed_prompt = st.chat_input(
         "Ask a business question..."
     )
 
+    user_prompt = (
+        typed_prompt
+        or st.session_state.pending_chat_prompt
+    )
+
     if user_prompt:
+
+        st.session_state.pending_chat_prompt = None
 
         previous_history = st.session_state.chat_history.copy()
 
         st.session_state.chat_history.append(
             {
                 "role": "user",
-                "content": user_prompt
+                "content": user_prompt,
             }
         )
 
         with st.chat_message("user"):
-
             st.markdown(user_prompt)
 
         with st.chat_message("assistant"):
 
             with st.spinner(
-                "BizPulse AI is analysing your data..."
+                "BizPulse AI is analysing your business data..."
             ):
 
                 try:
-
                     ai_response = run_chatbot(
                         user_prompt,
-                        conversation_history=previous_history
+                        conversation_history=previous_history,
                     )
 
                 except Exception as chatbot_error:
-
                     ai_response = (
                         "I couldn't process your question. "
-                        f"Please try again. Error: {chatbot_error}"
+                        "Please try again.\n\n"
+                        f"Error: {chatbot_error}"
                     )
 
             st.markdown(ai_response)
@@ -130,6 +150,6 @@ def render_ai_analyst_page():
         st.session_state.chat_history.append(
             {
                 "role": "assistant",
-                "content": ai_response
+                "content": ai_response,
             }
         )

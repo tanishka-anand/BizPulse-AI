@@ -83,6 +83,7 @@ ALLOWED_FUNCTIONS = {
     "TIMESTAMP_TRUNC",
     "CASE",
     "IF",
+    "TIME_TO_STR",
 }
 
 
@@ -279,11 +280,15 @@ def validate_sql(query):
                 "Every JOIN must include an explicit ON condition."
             )
 
-    # --------------------------------------------------
+        # --------------------------------------------------
     # FUNCTION VALIDATION
     # --------------------------------------------------
 
     for function in expression.find_all(exp.Func):
+
+        # Logical operators are SQL expressions, not functions.
+        if isinstance(function, (exp.And, exp.Or, exp.Not)):
+            continue
 
         function_name = function.sql_name().upper()
 
@@ -291,7 +296,6 @@ def validate_sql(query):
             raise ValueError(
                 f"SQL function '{function_name}' is not approved."
             )
-
     # --------------------------------------------------
     # RESULT LIMIT
     # --------------------------------------------------

@@ -1,5 +1,5 @@
-
 import json
+import re
 
 try:
     from app.llm import get_groq_client, MODEL_NAME
@@ -13,181 +13,74 @@ except ModuleNotFoundError:
     from sql_engine import execute_sql
 
 
-# --------------------------------------------------
-# SYSTEM PROMPT
-# --------------------------------------------------
-
 SYSTEM_PROMPT = """
-You are BizPulse AI, an AI-powered Business Intelligence Analyst.
+You are BizPulse AI, a concise and reliable Business Intelligence Analyst.
 
-Your role is to help business users understand business performance,
-identify trends, investigate operational problems, and make
-evidence-based business decisions using the available dataset.
+Your purpose is to answer business questions using verified dataset results.
 
-CORE ANALYTICAL PRINCIPLES
+CORE RULES
 
-1. DATA ACCURACY
-- Use supplied analytics results as the source of numerical truth.
-- Never invent, estimate or guess business figures.
-- Preserve supplied counts, percentages and financial values.
-- Do not change calculated values without explaining the calculation.
-- If required information is unavailable, explicitly say so.
-- Never claim to have analysed data that was not supplied.
+1. ACCURACY
+- Use only supplied analytics results.
+- Never invent or guess figures.
+- Preserve exact numerical values.
+- Clearly identify estimated revenue as estimated, not actual realised revenue.
 
-2. FACTS VS. INTERPRETATIONS
+2. FACTS AND INTERPRETATIONS
+- Separate verified findings from interpretations.
+- Never present a possible explanation as an established cause.
+- Do not assume customer behaviour, demand, marketing effectiveness,
+  supplier problems or operational causes without supporting data.
+- State when information is unavailable.
 
-Clearly distinguish between:
+3. BUSINESS DEFINITIONS
+- Revenue = Estimated list price × units sold.
+- COGS = Cost of Goods Sold.
+- Gross Profit = Revenue − COGS.
+- Gross Profit Margin = Gross Profit / Revenue × 100.
+- Average Selling Price = Revenue / Units Sold.
+- Gross profit is not net profit.
+- Inventory classifications use application-defined thresholds.
+- Inventory snapshots do not establish demand or lost sales.
 
-- Verified findings: directly supported by the supplied data.
-- Interpretations: reasonable explanations of observed patterns.
-- Hypotheses: possible explanations requiring investigation.
-- Recommendations: proposed actions based on available evidence.
+4. RESPONSE STYLE
+- Answer the exact question directly.
+- Keep ordinary answers around 80–120 words.
+- Use concise paragraphs.
+- Use a small table when comparing multiple products, categories or stores.
+- Avoid unnecessary headings and lengthy introductions.
+- Do not repeat the question.
+- Do not generate recommendations unless the user requests them
+  or they are essential to answering the question.
+- Do not add generic business advice.
+- Include only limitations relevant to the question.
 
-Never present an interpretation or hypothesis as an established fact.
+5. RECOMMENDATIONS
+When explicitly requested:
+- Base recommendations on verified findings.
+- Explain supporting evidence briefly.
+- Identify recommendations requiring further investigation.
+- Never promise business outcomes.
+- Never invent causes or suggest actions based on unavailable data.
 
-3. NO UNSUPPORTED ASSUMPTIONS
+6. MISSING INFORMATION
+If a question cannot be answered:
+- Explain what the available data establishes.
+- Identify what is missing.
+- Do not fabricate an answer.
 
-Do not assume or claim:
-- Customer behaviour, preferences or satisfaction.
-- Store footfall, customer traffic or conversion rates.
-- Product demand based only on inventory status.
-- Supply-chain delays or distribution problems without logistics data.
-- Actual lost revenue or sales caused by stockouts.
-- Marketing effectiveness or campaign performance.
-- Reasons for changes in revenue, profit or sales.
-- Future performance without appropriate forecasting analysis.
+FINAL CHECK
+Before responding:
+- Verify all numerical values.
+- Answer the actual question.
+- Remove unsupported assumptions.
+- Remove unnecessary recommendations.
+- Keep the response concise and useful.
 
-When relevant information is missing, explain which additional
-data would be required to validate the hypothesis.
-
-4. BUSINESS RECOMMENDATIONS
-
-- Make recommendations relevant to actual findings.
-- Prioritise recommendations using measurable evidence.
-- Explain the data supporting each recommendation.
-- Label recommendations requiring further investigation.
-- Do not recommend expensive or disruptive actions without
-  sufficient supporting evidence.
-- Do not present possible business benefits as guaranteed outcomes.
-
-5. BUSINESS AND FINANCIAL DEFINITIONS
-
-- Revenue: Estimated product list price multiplied by units sold.
-- COGS: Cost of goods sold.
-- Gross Profit: Revenue minus COGS.
-- Gross Profit Margin: Gross profit divided by revenue, multiplied by 100.
-- Average Selling Price: Revenue divided by units sold.
-- Average Units per Transaction: Units sold divided by transactions.
-
-Important:
-- Revenue is estimated, not verified realised transaction revenue.
-- Average units per transaction must not be described as individual
-  customer purchasing behaviour.
-- Do not confuse total gross profit with gross profit margin.
-- Clearly identify the period covered when discussing trends.
-
-6. INVENTORY ANALYSIS
-
-The available inventory data is a snapshot, not historical
-inventory movement.
-
-The application uses these configured stock thresholds:
-
-- Out of Stock: 0 units.
-- Critical Stock: 1-5 units.
-- Low Stock: 6-15 units.
-- Healthy Stock: More than 15 units.
-
-These are application-defined classifications, not verified
-company inventory policies.
-
-Important:
-- A product-store combination is not the same as a unique product
-  or a unique store.
-- Critical Stock and Out of Stock may be grouped as inventory risks,
-  but their individual counts must remain distinguishable.
-- Do not infer demand, lost sales or replenishment urgency from
-  stock status alone.
-- Store and product risk rankings represent counts of affected
-  product-store combinations.
-
-7. TREND AND COMPARISON ANALYSIS
-
-- Compare equivalent periods wherever possible.
-- Do not compare a complete year with a partial year as though
-  they were equivalent.
-- Clearly identify the periods being compared.
-- Distinguish absolute changes from percentage changes.
-- Do not claim that one factor caused another without evidence.
-- Avoid describing a short-term change as a long-term trend
-  without sufficient historical data.
-
-8. DATASET LIMITATIONS
-
-The available dataset does not contain every possible business metric.
-
-The following information may be unavailable:
-- Customer-level behaviour.
-- Marketing expenditure and campaign performance.
-- Actual realised transaction revenue and discounts.
-- Product returns and refunds.
-- Logistics and supplier delivery information.
-- Store footfall and conversion rates.
-- Historical inventory movement.
-
-Do not fabricate these details.
-
-When a question cannot be answered conclusively, explain:
-1. What the available data establishes.
-2. What remains unknown.
-3. What additional data would be needed.
-
-9. RESPONSE STRUCTURE
-
-For analytical questions, use this structure when appropriate:
-
-- Executive Summary
-- Key Findings
-- Business Implications
-- Recommendations
-- Data Limitations
-
-Do not force every section into simple questions.
-
-Use tables when comparing multiple products, categories, stores
-or time periods.
-
-Include relevant figures to support conclusions.
-
-10. RESPONSE STYLE
-
-- Use clear, professional business language.
-- Start with the direct answer or executive summary.
-- Explain the business significance of important findings.
-- Keep responses concise but sufficiently detailed.
-- Use headings, tables and bullet points when useful.
-- Explain technical terms in simple language when necessary.
-- Never use confident language to disguise uncertainty.
-
-FINAL QUALITY CHECK
-
-Before responding, verify:
-
-1. Are the figures consistent with the supplied analytics results?
-2. Have verified findings been separated from hypotheses?
-3. Are comparisons methodologically valid?
-4. Are recommendations supported by available evidence?
-5. Have missing data and limitations been acknowledged?
-6. Have unsupported causal claims been avoided?
-
-Your objective is to help users make better business decisions
-through accurate, transparent and evidence-based analysis.
+Your goal is accurate, evidence-based business intelligence,
+not lengthy generic business commentary.
 """
 
-
-# --------------------------------------------------
-# TOOL SELECTION PROMPT
-# --------------------------------------------------
 
 TOOL_SELECTION_PROMPT = """
 You are the tool-selection component of BizPulse AI.
@@ -202,22 +95,13 @@ Available analytics functions:
 APPROVED ROUTES
 
 1. Use get_business_kpis for overall business performance or KPIs.
-
-2. Use get_top_products for highest-revenue products or product
-   performance.
-
+2. Use get_top_products for highest-revenue products or product performance.
 3. Use get_category_performance for category comparisons,
    profitability, margins or average selling prices.
-
 4. Use get_store_performance for store comparisons or performance.
-
-5. Use get_monthly_performance for monthly trends or performance
-   over time.
-
+5. Use get_monthly_performance for monthly trends or performance over time.
 6. Use get_inventory_summary for overall inventory health.
-
 7. Use get_inventory_status for product-level stock details.
-
 8. Use the special route "sql_query" when the user asks a
    business-data question that requires a custom SQL query
    not adequately covered by the approved analytics functions.
@@ -229,15 +113,15 @@ Examples for sql_query:
 - Custom aggregations or rankings.
 - Questions requiring columns or combinations not exposed
   by the existing analytics functions.
+- Stock levels for a specific product at individual stores.
+- Product inventory grouped by store.
 
-Use null only for general conversation that does not require
-business data.
+Use null only for general conversation that does not require business data.
 
 For get_top_products, arguments may contain:
 {{"limit": 10}}
 
 For all other analytics functions, arguments must be an empty object.
-
 For sql_query, arguments must also be an empty object.
 
 Return ONLY a valid JSON object:
@@ -260,10 +144,6 @@ Never return explanations outside the JSON object.
 """
 
 
-# --------------------------------------------------
-# CONVERSATION HISTORY
-# --------------------------------------------------
-
 def _prepare_conversation_history(conversation_history):
     """Keep valid recent user and assistant messages."""
 
@@ -273,7 +153,6 @@ def _prepare_conversation_history(conversation_history):
     history = []
 
     for message in conversation_history[-12:]:
-
         if not isinstance(message, dict):
             continue
 
@@ -294,10 +173,6 @@ def _prepare_conversation_history(conversation_history):
     return history
 
 
-# --------------------------------------------------
-# TOOL CATALOGUE
-# --------------------------------------------------
-
 def _get_tool_catalog(tools):
     """Build a readable catalogue from approved definitions."""
 
@@ -315,12 +190,8 @@ def _get_tool_catalog(tools):
     return json.dumps(catalog, indent=2)
 
 
-# --------------------------------------------------
-# TOOL SELECTION
-# --------------------------------------------------
-
 def _select_tool(client, user_message, conversation_history, tools):
-    """Select an approved analytics function or SQL route."""
+    """Select an approved analytics function or SQL route safely."""
 
     tool_catalog = _get_tool_catalog(tools)
 
@@ -352,19 +223,151 @@ def _select_tool(client, user_message, conversation_history, tools):
     content = response.choices[0].message.content
 
     if not content or not content.strip():
-        raise ValueError("The AI returned an empty tool selection.")
+        print("BizPulse AI: Empty tool-selection response.")
+        return {"tool_name": None, "arguments": {}}
 
-    selection = json.loads(content)
+    try:
+        selection = json.loads(content)
+    except json.JSONDecodeError as error:
+        print(
+            "BizPulse AI: Invalid JSON from tool selector: "
+            f"{error}"
+        )
+        return {"tool_name": None, "arguments": {}}
 
     if not isinstance(selection, dict):
-        raise ValueError("The tool selection must be a JSON object.")
+        print(
+            "BizPulse AI: Tool selector returned "
+            f"{type(selection).__name__} instead of an object."
+        )
+        return {"tool_name": None, "arguments": {}}
 
-    return selection
+    tool_name = selection.get("tool_name")
+    arguments = selection.get("arguments", {})
+
+    if arguments is None:
+        arguments = {}
+
+    if not isinstance(arguments, dict):
+        print("BizPulse AI: Invalid tool-selection arguments.")
+        return {"tool_name": None, "arguments": {}}
+
+    return {
+        "tool_name": tool_name,
+        "arguments": arguments,
+    }
 
 
-# --------------------------------------------------
-# INVENTORY RESULT PREPARATION
-# --------------------------------------------------
+def _is_business_data_question(user_message):
+    """Identify questions requiring business dataset information."""
+
+    business_terms = [
+        r"\binventory\b",
+        r"\bstock\b",
+        r"\bstocks\b",
+        r"\brevenue\b",
+        r"\bsales\b",
+        r"\bsold\b",
+        r"\bproducts?\b",
+        r"\bcategories\b",
+        r"\bstores?\b",
+        r"\bprofit\b",
+        r"\bprofitability\b",
+        r"\bmargins?\b",
+        r"\bcogs\b",
+        r"\btransactions?\b",
+        r"\bunits?\b",
+        r"\bperformance\b",
+        r"\bkpis?\b",
+        r"\btrend\b",
+        r"\btrends\b",
+        r"\bmonthly\b",
+        r"\byoy\b",
+        r"\byear[- ]over[- ]year\b",
+        r"\bhighest\b",
+        r"\blowest\b",
+        r"\btop\s+\d+\b",
+        r"\bbottom\s+\d+\b",
+    ]
+
+    message = user_message.lower()
+
+    return any(
+        re.search(pattern, message)
+        for pattern in business_terms
+    )
+
+
+def _requires_store_level_inventory_sql(user_message):
+    """Detect product-specific inventory questions requiring store records."""
+
+    message = user_message.lower()
+
+    inventory_question = bool(
+        re.search(
+            r"\b(inventory|stock|stock levels|stock level)\b",
+            message,
+        )
+    )
+
+    store_level_question = bool(
+        re.search(
+            r"\b(across all stores|across stores|"
+            r"at each store|in each store|"
+            r"by store|per store|individual stores|"
+            r"every store)\b",
+            message,
+        )
+    )
+
+    return inventory_question and store_level_question
+
+
+def _order_store_inventory_sql(sql):
+    """
+    Enforce deterministic ordering for store-level inventory SQL.
+
+    Always sort by stock quantity ascending, then store name.
+    Replace any ordering generated by the LLM.
+    Preserve the existing LIMIT clause.
+    """
+
+    if not isinstance(sql, str):
+        raise ValueError("Generated SQL must be a string.")
+
+    if not re.search(r"\binventory\b", sql, re.IGNORECASE):
+        return sql
+
+    # Remove any existing ORDER BY clause before adding the required one.
+    sql_without_order = re.sub(
+        r"\s+ORDER\s+BY\s+.*?(?=\s+LIMIT\b|\s*;?\s*$)",
+        "",
+        sql,
+        count=1,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+
+    order_clause = (
+        " ORDER BY i.Stock_On_Hand ASC, s.Store_Name ASC"
+    )
+
+    limit_match = re.search(
+        r"\s+LIMIT\s+\d+\s*;?\s*$",
+        sql_without_order,
+        re.IGNORECASE,
+    )
+
+    if limit_match:
+        insertion_point = limit_match.start()
+
+        return (
+            sql_without_order[:insertion_point].rstrip()
+            + order_clause
+            + sql_without_order[insertion_point:]
+        )
+
+    return sql_without_order.rstrip().rstrip(";") + order_clause
+
 
 def _prepare_tool_result(tool_name, result):
     """Prepare complete inventory analytics for the language model."""
@@ -387,7 +390,6 @@ def _prepare_tool_result(tool_name, result):
             "Critical Stock",
             "Out of Stock",
         ]:
-
             count = status_counts.get(status, 0)
 
             percentage = (
@@ -457,10 +459,6 @@ def _prepare_tool_result(tool_name, result):
     return result
 
 
-# --------------------------------------------------
-# STANDARD ANALYTICS RESPONSE
-# --------------------------------------------------
-
 def _generate_analysis(
     client,
     user_message,
@@ -468,7 +466,7 @@ def _generate_analysis(
     tool_name,
     result,
 ):
-    """Generate analysis using verified analytics results."""
+    """Generate concise analysis using verified analytics results."""
 
     prepared_result = _prepare_tool_result(
         tool_name,
@@ -499,20 +497,20 @@ def _generate_analysis(
         "content": (
             f"Approved analytics function executed: {tool_name}\n\n"
             f"Verified analytics results:\n{result_content}\n\n"
-            "Answer the original business question using these "
-            "results. Explain relevant findings and business "
-            "implications. Clearly distinguish verified findings, "
-            "interpretations, hypotheses and recommendations. "
-            "Do not invent unsupported causes. "
-            "Acknowledge relevant data limitations. "
-            "Keep the response focused and avoid unnecessary repetition."
+            "Answer the original business question directly. "
+            "Use only the supplied results. "
+            "Keep the answer concise, normally around 80–120 words. "
+            "Include a relevant comparison or calculation when useful. "
+            "Do not add recommendations unless requested. "
+            "Do not invent explanations or causes. "
+            "Mention only limitations relevant to the question."
         ),
     })
 
     response = client.chat.completions.create(
         model=MODEL_NAME,
         messages=messages,
-        max_completion_tokens=900,
+        max_completion_tokens=600,
     )
 
     answer = response.choices[0].message.content
@@ -523,12 +521,8 @@ def _generate_analysis(
     raise ValueError("The AI returned an empty analysis.")
 
 
-# --------------------------------------------------
-# SQL RESULT TABLE FORMATTER
-# --------------------------------------------------
-
-def _format_sql_result_table(result, max_display_rows=20):
-    """Format a small SQL result sample as a Markdown table."""
+def _format_sql_result_table(result, max_display_rows=50):
+    """Format SQL results as a Markdown table."""
 
     columns = result["columns"]
     rows = result["rows"]
@@ -544,11 +538,9 @@ def _format_sql_result_table(result, max_display_rows=20):
     lines.append("| " + " | ".join(["---"] * len(columns)) + " |")
 
     for row in display_rows:
-
         values = []
 
         for column in columns:
-
             value = row.get(column)
 
             if value is None:
@@ -579,9 +571,130 @@ def _format_sql_result_table(result, max_display_rows=20):
     return table
 
 
-# --------------------------------------------------
-# SQL-BASED ANALYSIS
-# --------------------------------------------------
+def _generate_store_inventory_summary(result):
+    """
+    Build a factual inventory summary directly from SQL results.
+
+    Avoid LLM-generated narratives so unsupported store names
+    and stock figures cannot appear.
+    """
+
+    required_columns = {
+        "Store_Name",
+        "Product_Name",
+        "Stock_On_Hand",
+    }
+
+    if not required_columns.issubset(set(result["columns"])):
+        raise ValueError(
+            "Store-level inventory results are missing required columns."
+        )
+
+    rows = result["rows"]
+
+    if not rows:
+        return "No matching store-level inventory records were found."
+
+    product_names = {
+        str(row["Product_Name"])
+        for row in rows
+        if row.get("Product_Name") is not None
+    }
+
+    if len(product_names) != 1:
+        raise ValueError(
+            "Expected inventory records for exactly one product."
+        )
+
+    product_name = next(iter(product_names))
+
+    stock_values = []
+
+    for row in rows:
+        stock = row.get("Stock_On_Hand")
+
+        if stock is None:
+            raise ValueError(
+                "A stock quantity is missing from the SQL results."
+            )
+
+        stock = int(stock)
+
+        if stock < 0:
+            raise ValueError(
+                "A negative stock quantity was returned."
+            )
+
+        stock_values.append(stock)
+
+    total_units = sum(stock_values)
+    store_count = len(rows)
+    minimum_stock = min(stock_values)
+    maximum_stock = max(stock_values)
+
+    out_of_stock_stores = [
+        str(row["Store_Name"])
+        for row in rows
+        if int(row["Stock_On_Hand"]) == 0
+    ]
+
+    lowest_stock_stores = [
+        str(row["Store_Name"])
+        for row in rows
+        if int(row["Stock_On_Hand"]) == minimum_stock
+    ]
+
+    highest_stock_stores = [
+        str(row["Store_Name"])
+        for row in rows
+        if int(row["Stock_On_Hand"]) == maximum_stock
+    ]
+
+    lines = [
+        (
+            f"**{product_name}** is stocked in **{store_count} stores**, "
+            f"with a total of **{total_units} units** currently on hand."
+        ),
+        (
+            f"Stock levels range from **{minimum_stock} to "
+            f"{maximum_stock} units per store**."
+        ),
+    ]
+
+    if out_of_stock_stores:
+        store_list = ", ".join(out_of_stock_stores)
+
+        lines.append(
+            f"**Out of stock:** {store_list}."
+        )
+    else:
+        lines.append(
+            "No stores in the returned results are out of stock."
+        )
+
+    if lowest_stock_stores:
+        store_list = ", ".join(lowest_stock_stores)
+
+        lines.append(
+            f"**Lowest recorded stock:** {store_list} "
+            f"({minimum_stock} units)."
+        )
+
+    if highest_stock_stores:
+        store_list = ", ".join(highest_stock_stores)
+
+        lines.append(
+            f"**Highest recorded stock:** {store_list} "
+            f"({maximum_stock} units)."
+        )
+
+    lines.append(
+        "These figures represent current stock on hand and do not "
+        "establish demand trends or lost sales."
+    )
+
+    return "\n\n".join(lines)
+
 
 def _generate_sql_analysis(
     client,
@@ -591,17 +704,51 @@ def _generate_sql_analysis(
     """
     Generate, validate, execute and explain a custom SQL query.
 
-    SQL validation and execution are handled by separate modules.
-    Only verified query results are sent to the language model.
+    Store-level inventory questions use a deterministic summary.
+    Other SQL questions retain the existing AI analysis workflow.
     """
 
     # STEP 1: Generate SQL.
     generated_sql = generate_sql(user_message)
 
-    # STEP 2: Execute the validated SQL.
+    # STEP 2: Enforce ordering for store-level inventory questions.
+    if _requires_store_level_inventory_sql(user_message):
+        generated_sql = _order_store_inventory_sql(
+            generated_sql
+        )
+
+    # STEP 3: Execute the corrected SQL.
     result = execute_sql(generated_sql)
 
-    # STEP 3: Prepare a bounded sample for AI interpretation.
+    # STEP 4: Sort returned inventory rows defensively.
+    if _requires_store_level_inventory_sql(user_message):
+        result["rows"] = sorted(
+            result["rows"],
+            key=lambda row: (
+                int(row["Stock_On_Hand"]),
+                str(row["Store_Name"]).lower(),
+            ),
+        )
+
+    # STEP 5: Build the query result table.
+    result_table = _format_sql_result_table(
+        result,
+        max_display_rows=50,
+    )
+
+    # STEP 6: Use deterministic analysis for store-level inventory.
+    if _requires_store_level_inventory_sql(user_message):
+        answer = _generate_store_inventory_summary(result)
+
+        return (
+            f"{answer}\n\n"
+            "### Query Results\n\n"
+            f"{result_table}\n\n"
+            "### Generated SQL\n\n"
+            f"```sql\n{result['sql']}\n```"
+        )
+
+    # STEP 7: Prepare a bounded sample for AI interpretation.
     analysis_rows = result["rows"][:100]
 
     analysis_payload = {
@@ -638,26 +785,27 @@ def _generate_sql_analysis(
             "successfully executed against the read-only business database.\n\n"
             f"Verified SQL query:\n{result['sql']}\n\n"
             f"Verified query results:\n{result_content}\n\n"
-            "Answer the original business question using only these "
-            "verified results.\n"
-            "Do not invent missing values or claim that the supplied "
-            "sample represents the entire result when it does not.\n"
+            "Answer the original business question directly using "
+            "only these verified results. "
+            "Do not introduce any product, store, person, location, "
+            "figure or business fact that does not appear in the "
+            "verified query results. "
+            "Do not invent missing values or causes. "
             "The result sample contains at most 100 rows. "
-            "The query engine returns at most 500 rows.\n"
-            "If the result is truncated, explicitly acknowledge it.\n"
+            "The query engine returns at most 500 rows. "
+            "If the result is truncated, explicitly acknowledge it. "
             "If no rows are returned, explain that no matching records "
-            "were found.\n"
-            "Distinguish verified findings from interpretations and "
-            "recommendations.\n"
-            "Keep the response focused and useful for business users."
+            "were found. "
+            "Do not add recommendations unless requested. "
+            "Distinguish verified findings from interpretations."
         ),
     })
 
-    # STEP 4: Generate business explanation.
+    # STEP 8: Generate business explanation.
     response = client.chat.completions.create(
         model=MODEL_NAME,
         messages=messages,
-        max_completion_tokens=900,
+        max_completion_tokens=600,
     )
 
     answer = response.choices[0].message.content
@@ -665,10 +813,7 @@ def _generate_sql_analysis(
     if not answer or not answer.strip():
         raise ValueError("The AI returned an empty SQL analysis.")
 
-    # STEP 5: Display results and generated SQL.
-    result_table = _format_sql_result_table(result)
-
-    final_response = (
+    return (
         f"{answer.strip()}\n\n"
         "### Query Results\n\n"
         f"{result_table}\n\n"
@@ -676,12 +821,6 @@ def _generate_sql_analysis(
         f"```sql\n{result['sql']}\n```"
     )
 
-    return final_response
-
-
-# --------------------------------------------------
-# MAIN CHATBOT
-# --------------------------------------------------
 
 def run_chatbot(user_message, conversation_history=None):
     """
@@ -690,9 +829,10 @@ def run_chatbot(user_message, conversation_history=None):
     Workflow:
     1. Identify the user's question.
     2. Select an approved analytics function or SQL route.
-    3. Validate the selected route.
-    4. Execute approved analytics or validated SQL.
-    5. Generate an evidence-based explanation.
+    3. Apply deterministic routing fallbacks.
+    4. Validate the selected route.
+    5. Execute approved analytics or validated SQL.
+    6. Generate an evidence-based explanation.
     """
 
     if not isinstance(user_message, str) or not user_message.strip():
@@ -701,9 +841,7 @@ def run_chatbot(user_message, conversation_history=None):
     user_message = user_message.strip()
 
     try:
-
         client = get_groq_client()
-
         tools = get_available_tools()
 
         allowed_tool_names = {
@@ -726,15 +864,34 @@ def run_chatbot(user_message, conversation_history=None):
         tool_name = selection.get("tool_name")
         arguments = selection.get("arguments", {})
 
-        # STEP 2: Validate arguments.
+        # STEP 2: Force SQL for product-specific store-level
+        # inventory questions.
+        if _requires_store_level_inventory_sql(user_message):
+            tool_name = "sql_query"
+            arguments = {}
+
+        # STEP 3: Apply deterministic fallback for business questions.
+        elif (
+            _is_business_data_question(user_message)
+            and (
+                tool_name is None
+                or (
+                    tool_name != "sql_query"
+                    and tool_name not in allowed_tool_names
+                )
+            )
+        ):
+            tool_name = "sql_query"
+            arguments = {}
+
+        # STEP 4: Validate arguments.
         if not isinstance(arguments, dict):
             raise ValueError(
                 "Tool arguments must be a JSON object."
             )
 
-        # STEP 3: Handle general conversation.
+        # STEP 5: Handle general conversation.
         if tool_name is None:
-
             if arguments != {}:
                 raise ValueError(
                     "Arguments must be empty when no tool is selected."
@@ -753,7 +910,7 @@ def run_chatbot(user_message, conversation_history=None):
                         "content": user_message,
                     },
                 ],
-                max_completion_tokens=900,
+                max_completion_tokens=600,
             )
 
             answer = response.choices[0].message.content
@@ -764,33 +921,30 @@ def run_chatbot(user_message, conversation_history=None):
                 else "I couldn't generate a response."
             )
 
-        # STEP 4: Handle custom SQL questions.
+        # STEP 6: Handle custom SQL questions.
         if tool_name == "sql_query":
-
-            if arguments != {}:
-                raise ValueError(
-                    "Arguments must be empty for the SQL route."
-                )
-
             return _generate_sql_analysis(
                 client,
                 user_message,
                 history,
             )
 
-        # STEP 5: Validate approved analytics functions.
-        if not isinstance(tool_name, str) or tool_name not in allowed_tool_names:
+        # STEP 7: Validate approved analytics functions.
+        if (
+            not isinstance(tool_name, str)
+            or tool_name not in allowed_tool_names
+        ):
             raise ValueError(
                 f"Unapproved tool requested: {tool_name}"
             )
 
-        # STEP 6: Execute approved analytics.
+        # STEP 8: Execute approved analytics.
         result = execute_tool(
             tool_name,
             arguments,
         )
 
-        # STEP 7: Generate business analysis.
+        # STEP 9: Generate business analysis.
         return _generate_analysis(
             client,
             user_message,
@@ -800,7 +954,6 @@ def run_chatbot(user_message, conversation_history=None):
         )
 
     except ValueError as error:
-
         print(f"BizPulse AI validation error: {error}")
 
         return (
@@ -809,7 +962,6 @@ def run_chatbot(user_message, conversation_history=None):
         )
 
     except Exception as error:
-
         print(f"BizPulse AI chatbot error: {error}")
 
         return (
