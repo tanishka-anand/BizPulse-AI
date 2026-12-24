@@ -45,6 +45,12 @@ The platform combines Python-based analytics, DuckDB, interactive visualisations
 - Business data analysis and explanations.
 - Structured query results.
 
+## Live Application
+
+**Try BizPulse AI:** [Launch the Live Application](https://bizpulse-ai-t3nnxeatfzennzrxuza4xf.streamlit.app/)
+
+Explore interactive business dashboards, AI-powered insights, inventory analysis, natural-language SQL querying, and automated reports.
+
 ## Technology Stack
 
 | Component | Technology |
